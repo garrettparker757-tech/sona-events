@@ -683,6 +683,7 @@
         $('done-hello').textContent = 'Added to the print queue';
         $('done-text').textContent = plural(count, 'magnet') + ' for "' + name + '". It is on the staff page now, ready to print with everything else.';
       }
+      if (STAFF) { state.lastSent = { id: orderId, no: orderNo, name: name, items: state.items.slice() }; resetPrint(); $('print-box').hidden = false; }
       state.items = []; state.orderId = null; state.tip = 0; state.tipChosen = false; state.addTo = null;
       await draftClear();
       if (online) {
@@ -735,7 +736,7 @@
   $('again').addEventListener('click', function () {
     /* after coming back from Square the page skipped its usual set-up, so start it fresh */
     if (state.fromSquare) { location.assign(location.pathname); return; }
-    $('track').hidden = true; $('add-more').hidden = true;
+    $('track').hidden = true; $('add-more').hidden = true; $('print-box').hidden = true; state.lastSent = null; resetPrint();
     $('guest-name').value = ''; $('guest-note').value = ''; $('note-wrap').hidden = true; $('note-open').hidden = false; renderPhotos(); showLastOrder(); show('view-photos', 'photos-title'); });
 
   (async function start() {
@@ -778,6 +779,153 @@
     show('view-photos');
   })();
 
+  /* ---------- staff: print the order just added, right here ----------
+     The same sheets as the staff page, from the photos still on this phone. It opens as a PDF in a
+     new tab (or with Open and Print buttons in the home screen app) and is marked as printed,
+     so the other phone does not print it again. */
+  var printed = { busy: false, url: null, file: null, rows: null, out: null, marked: false };
+  function deviceId() {
+    var id = null;
+    try { id = localStorage.getItem('sona-device'); } catch (err) {}
+    if (!id || id.length < 8) { id = 'dev-' + C.uuid(); try { localStorage.setItem('sona-device', id); } catch (err) {} }
+    return id;
+  }
+  function asApp() { try { return navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches; } catch (err) { return false; } }
+  function loadScript(src) {
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement('script'); s.src = src;
+      s.onload = resolve; s.onerror = function () { reject(new Error('SCRIPT')); };
+      document.head.appendChild(s);
+    });
+  }
+  var printLibs = null;
+  function loadPrintLibs() {
+    if (!printLibs) printLibs = Promise.all([
+      window.jspdf ? null : loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'),
+      window.SonaSheet ? null : loadScript('/sheet.js')
+    ]).catch(function (err) { printLibs = null; throw err; });
+    return printLibs;
+  }
+  function openTab() {
+    if (asApp()) return null;
+    try {
+      var w = window.open('', '_blank');
+      if (!w) return null;
+      w.document.write('<!DOCTYPE html><title>Sona Magnets sheet</title><meta name="viewport" content="width=device-width, initial-scale=1">' +
+        '<body style="margin:0;padding:32px;font:600 20px system-ui,sans-serif;color:#1B1F3B;background:#FDF8EE">Building your sheet. One moment.</body>');
+      w.document.close();
+      return w;
+    } catch (err) { return null; }
+  }
+  function closeTab(w) { try { if (w && !w.closed) w.close(); } catch (err) {} }
+  function resetPrint() {
+    if (printed.url) { try { URL.revokeObjectURL(printed.url); } catch (err) {} }
+    printed = { busy: false, url: null, file: null, rows: null, out: null, marked: false };
+    $('print-now').hidden = false; $('print-now').disabled = false; $('print-now').textContent = 'Print this order now';
+    $('print-links').hidden = true; note('print-msg', '');
+  }
+  async function saveSheet(blob) {
+    var work = (async function () {
+      var path = state.event.id + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.pdf';
+      var up = await sb.storage.from('sheets').upload(path, blob, { contentType: 'application/pdf', upsert: false });
+      if (up.error) return null;
+      var signed = await sb.storage.from('sheets').createSignedUrl(path, 12 * 3600);
+      return signed.error || !signed.data ? null : signed.data.signedUrl;
+    })().catch(function () { return null; });
+    return Promise.race([work, wait(25000).then(function () { return null; })]);
+  }
+  async function markPrinted() {
+    if (printed.marked || !printed.rows) return;
+    printed.marked = true;
+    var ids = printed.rows.map(function (p) { return p.id; }), last = state.lastSent;
+    var r = await sb.from('order_photos').update({ printed_at: new Date().toISOString(), claimed_at: null, claimed_by: null }).in('id', ids);
+    if (r.error) { printed.marked = false; note('print-msg', 'The PDF is ready, but the order could not be marked as printed. Mark it on the staff page.', 'bad'); return; }
+    sb.from('print_log').insert({ event_id: state.event.id, sheets: printed.out.sheets || 0, magnets: printed.out.magnets || 0, device: deviceId() }).then(function () {}, function () {});
+    if (last) await sb.from('orders').update({ status: 'printed' }).eq('id', last.id).eq('status', 'new');
+    note('print-msg', 'Marked as printed on the staff page. Print at 100% (Actual size) on Letter paper. On an iPhone: Share, then Print.', 'good');
+  }
+  async function printNow() {
+    var last = state.lastSent;
+    if (!last || printed.busy) return;
+    printed.busy = true; $('print-now').disabled = true;
+    var tab = openTab(), claimed = [];
+    note('print-msg', 'Building the PDF.');
+    try {
+      await loadPrintLibs();
+      if (state.event.overlay_path && !state.overlay) {
+        var pic = await C.loadOverlayImage(C.overlayUrl(state.event.overlay_path));
+        if (!pic) throw new Error('OVERLAY');
+        var ev = state.event;
+        state.overlay = { img: pic.img, iw: pic.iw, ih: pic.ih, scale: Number(ev.overlay_scale) || 1, cx: ev.overlay_x == null ? 0.5 : Number(ev.overlay_x), cy: ev.overlay_y == null ? 0.5 : Number(ev.overlay_y) };
+      }
+      var T = window.SonaSheet.template(CFG.template);
+      var r = await sb.from('order_photos').select('id, path, qty, printed_at').eq('order_id', last.id);
+      if (r.error) throw r.error;
+      var rows = r.data || [];
+      if (!rows.length) throw new Error('EMPTY');
+      /* reserve the magnets first, so the other phone cannot put them on its own sheet */
+      var need = rows.filter(function (p) { return !p.printed_at; }).map(function (p) { return p.id; });
+      if (need.length) {
+        var got = await sb.rpc('claim_photos', { p_ids: need, p_device: deviceId() });
+        if (got.error) throw got.error;
+        claimed = (got.data || []).map(function (x) { return typeof x === 'string' ? x : (x && (x.id || x.claim_photos)); });
+        if (claimed.length < need.length) {
+          sb.rpc('release_photos', { p_ids: claimed, p_device: deviceId() }).then(function () {}, function () {});
+          closeTab(tab); printed.busy = false; $('print-now').disabled = false;
+          note('print-msg', 'The other phone is printing this order right now, so it was not printed again here.', 'bad');
+          return;
+        }
+      }
+      var px = Math.round(T.photo * 300), images = {}, slots = [];
+      rows.forEach(function (p) {
+        var it = last.items.filter(function (x) { return x.uploaded === p.path; })[0];
+        if (!it) throw new Error('MISSING');
+        var c = document.createElement('canvas'); c.width = c.height = px;
+        var g = c.getContext('2d');
+        g.fillStyle = '#fff'; g.fillRect(0, 0, px, px); g.imageSmoothingQuality = 'high';
+        C.drawCrop(g, it, 0, 0, px);
+        C.drawOverlay(g, state.overlay, 0, 0, px);
+        images[p.id] = c.toDataURL('image/jpeg', 0.92);
+        for (var i = 0; i < p.qty; i++) slots.push(p);
+      });
+      var stamp = new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      var out = window.SonaSheet.buildPdf(T, slots, {
+        image: function (p) { return images[p.id]; },
+        key: function (p) { return p.id; },
+        label: function () { return '#' + last.no + ' ' + last.name; }
+      }, state.event.name + '  |  ' + stamp);
+      var url = URL.createObjectURL(out.blob);
+      var link = await saveSheet(out.blob), href = link || url, opened = false;
+      if (tab && !tab.closed) { try { tab.location.replace(href); opened = true; } catch (err) { opened = false; } }
+      printed.url = url; printed.rows = rows; printed.out = out;
+      try { printed.file = new File([out.blob], 'sona-order-' + last.no + '.pdf', { type: 'application/pdf' }); } catch (err) { printed.file = null; }
+      var share = false;
+      try { share = !!(printed.file && navigator.share && navigator.canShare && navigator.canShare({ files: [printed.file] })); } catch (err) { share = false; }
+      $('print-share').hidden = !share;
+      $('print-open').href = href; $('print-open').textContent = opened ? 'Open PDF again' : 'Open PDF to print';
+      $('print-open').className = 'btn' + (share && asApp() ? '' : ' primary');
+      $('print-save').href = url; $('print-save').download = 'sona-order-' + last.no + '.pdf';
+      $('print-links').hidden = false; $('print-now').hidden = true;
+      note('print-msg', (opened ? 'Opened in a new tab: ' : 'Ready: ') + plural(out.magnets, 'magnet') + ' on ' + plural(out.sheets, 'sheet') + '.');
+      if (opened) await markPrinted();
+    } catch (err) {
+      closeTab(tab);
+      if (claimed.length) sb.rpc('release_photos', { p_ids: claimed, p_device: deviceId() }).then(function () {}, function () {});
+      $('print-now').disabled = false;
+      var m = String(err && err.message);
+      note('print-msg', m === 'OVERLAY' ? 'The overlay for this event could not load, so no sheet was made. Check the connection and try again.'
+        : m === 'MISSING' ? 'This phone no longer has the photos. Print the order from the staff page instead.'
+        : 'The PDF could not be built. Check the connection and try again, or print it from the staff page.', 'bad');
+    }
+    printed.busy = false;
+  }
+  $('print-now').addEventListener('click', printNow);
+  $('print-open').addEventListener('click', function () { markPrinted(); });
+  $('print-save').addEventListener('click', function () { markPrinted(); });
+  $('print-share').addEventListener('click', function () {
+    if (printed.file) navigator.share({ files: [printed.file], title: 'Sona Magnets order' }).then(function () { markPrinted(); }, function () {});
+  });
+
   /* Set this page up to add photos to an order already sent (if it is not paid or being made yet). */
   async function startAdding(orderId) {
     if (state.addTo && state.addTo.id === orderId) return;   /* already adding to it (kept on this device) */
@@ -811,6 +959,7 @@
     var ev = r.data;
     /* no prices, no payment, no per-order limit for our own orders */
     ev.show_prices = false; ev.pay_online = false; ev.max_magnets = 500; ev.ask_contact = false;
+    loadPrintLibs().catch(function () {});
     state.event = ev;
     document.title = 'Staff order | ' + ev.name;
     $('event-name').textContent = 'Staff order: ' + ev.name;
