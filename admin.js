@@ -403,26 +403,52 @@
   });
 
   /* ---------- new-order alert ---------- */
+  /* A cash-register "cha-ching": a quick mechanical "cha", then a bright bell "ching" rung twice.
+     Made in the browser (no sound file to load), loud and high enough to cut through a busy market. */
+  function playCash(ctx, t) {
+    var out = ctx.createGain(); out.gain.value = 1.35;
+    var comp = ctx.createDynamicsCompressor ? ctx.createDynamicsCompressor() : null;
+    if (comp) {
+      comp.threshold.value = -14; comp.knee.value = 6; comp.ratio.value = 8; comp.attack.value = 0.002; comp.release.value = 0.25;
+      out.connect(comp); comp.connect(ctx.destination);
+    } else out.connect(ctx.destination);
+    /* the "cha": two short bursts of filtered noise, like the drawer and the lever */
+    var len = Math.floor(ctx.sampleRate * 0.09), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    [[0, 2400, 0.8], [0.055, 4300, 1]].forEach(function (c) {
+      var src = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+      src.buffer = buf; bp.type = 'bandpass'; bp.frequency.value = c[1]; bp.Q.value = 1.1;
+      g.gain.setValueAtTime(0.0001, t + c[0]);
+      g.gain.exponentialRampToValueAtTime(c[2], t + c[0] + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + c[0] + 0.075);
+      src.connect(bp); bp.connect(g); g.connect(out);
+      src.start(t + c[0]); src.stop(t + c[0] + 0.09);
+    });
+    /* the "ching": a bell with metallic overtones */
+    [[0.12, 1318.5, 1], [0.2, 1975.5, 0.85]].forEach(function (bell) {
+      [[1, 0.42, 1.4], [2.0, 0.16, 0.9], [2.76, 0.22, 0.75], [4.07, 0.1, 0.45], [5.4, 0.07, 0.3]].forEach(function (p) {
+        var o = ctx.createOscillator(), g = ctx.createGain(), at = t + bell[0];
+        o.type = 'sine'; o.frequency.value = bell[1] * p[0];
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(p[1] * bell[2], at + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + p[2]);
+        o.connect(g); g.connect(out);
+        o.start(at); o.stop(at + p[2] + 0.05);
+      });
+    });
+  }
+  window.SonaCashSound = playCash;   /* for testing */
   function beep() {
     if (!state.sound || !state.audio) return;
-    try {
-      var ctx = state.audio, t = ctx.currentTime;
-      [880, 1175].forEach(function (freq, i) {
-        var osc = ctx.createOscillator(), gain = ctx.createGain();
-        osc.type = 'sine'; osc.frequency.value = freq;
-        gain.gain.setValueAtTime(0.0001, t + i * 0.22);
-        gain.gain.exponentialRampToValueAtTime(0.25, t + i * 0.22 + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.22 + 0.2);
-        osc.connect(gain); gain.connect(ctx.destination);
-        osc.start(t + i * 0.22); osc.stop(t + i * 0.22 + 0.22);
-      });
-    } catch (err) {}
+    try { playCash(state.audio, state.audio.currentTime + 0.02); } catch (err) {}
   }
   function armAudio() {
     try {
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!state.audio && AC) state.audio = new AC();
       if (state.audio && state.audio.state === 'suspended') state.audio.resume();
+      /* iPhone: play even when the ring/silent switch is on silent */
+      if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback';
     } catch (err) {}
   }
   function renderSound() {
