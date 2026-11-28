@@ -40,3 +40,11 @@
 --  * Square credentials live in private.app_secrets (schema not exposed; read/written only through
 --    get_app_secret / set_app_secret, which only the service role may call). The square function
 --    creates its own payment.updated webhook subscription and stores the signature key there.
+
+-- Adding photos to an order already sent (migration add_photos_to_unpaid_order):
+--   orders.pay_link_id, orders.replaced_square_orders text[]
+--   order_cart(order) -> order_no, magnets, guest_name, can_add (not paid, not printed or being printed, not ready)
+--   add_to_order(order, photos) -> order_no, magnets. Same checks as submit_order, counted against max_magnets
+--   for the whole order. Clears the payment page so a new one is made for the new total; the old Square
+--   order id is kept in replaced_square_orders so a payment on it is still matched (the square function
+--   also cancels the old payment page).

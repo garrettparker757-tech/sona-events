@@ -31,11 +31,17 @@
   <section class="card last-order" id="last-order" hidden>
     <p><strong id="last-no"></strong> <span id="last-text"></span></p>
     <a class="btn small primary" id="last-pay" hidden>Finish paying</a>
+    <button class="btn small" type="button" id="last-add" hidden>Add more photos to this order</button>
     <p class="track-line small" id="last-status" hidden aria-live="polite"></p>
   </section>
 
   <!-- Step 1: photos -->
   <section class="stack" id="view-photos" hidden>
+    <div class="card addto" id="addto" hidden>
+      <p><strong id="addto-title"></strong></p>
+      <p id="addto-text"></p>
+      <button class="btn small" type="button" id="addto-cancel">Cancel and keep my order as it is</button>
+    </div>
     <div class="card">
       <p class="stepline">Step 1 of 3</p>
       <h2 id="photos-title" tabindex="-1">Choose your photos</h2>
@@ -78,7 +84,7 @@
         <strong id="name-total"></strong>
       </div>
       <button class="btn primary wide big" type="submit" id="to-check">Next</button>
-      <button class="btn wide" type="button" id="back-photos">Back to my photos</button>
+      <button class="btn wide" type="button" id="back-photos">Add or change photos</button>
       <p class="note" id="form-msg" role="alert"></p>
     </form>
   </section>
@@ -107,7 +113,7 @@
       <button class="btn primary wide big" type="button" id="submit">Yes, make my magnets</button>
       <p class="paynote" id="pay-methods" hidden>Apple Pay, Google Pay, Cash App Pay or any card, on a secure Square page.</p>
       <p class="paynote" id="tip-note" hidden>You will see an optional tip on the next screen. Tips are never expected, but every one helps our small business.</p>
-      <button class="btn wide" type="button" id="check-back">Change a photo</button>
+      <button class="btn wide" type="button" id="check-back">Add or change photos</button>
       <p class="note" id="check-msg" role="alert"></p>
     </div>
   </section>
@@ -135,6 +141,7 @@
       <p class="track-line" id="track-line"></p>
       <p class="note" id="track-sub"></p>
     </div>
+    <button class="btn primary wide" type="button" id="add-more" hidden>Add more photos to this order</button>
     <button class="btn" type="button" id="again">Order more magnets</button>
   </section>
 

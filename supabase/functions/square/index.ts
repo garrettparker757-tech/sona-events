@@ -79,7 +79,7 @@ async function location() {
 async function loadOrder(orderId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(orderId || "")) return null;
   const { data } = await db.from("orders")
-    .select("id, order_no, guest_name, paid_at, pay_status, pay_url, pay_amount, tip_amount, square_order_id, events(slug, name, pay_online, show_prices, tips), order_photos(qty)")
+    .select("id, order_no, guest_name, paid_at, pay_status, pay_url, pay_amount, tip_amount, square_order_id, replaced_square_orders, events(slug, name, pay_online, show_prices, tips), order_photos(qty)")
     .eq("id", orderId).maybeSingle();
   return data as any;
 }
@@ -110,6 +110,25 @@ async function markPaid(o: any, payment: any) {
   }).eq("id", o.id).is("paid_at", null);
 }
 
+/* Photos were added to an order: the payment pages made for the smaller order are cancelled,
+   so only the one for the new total can be paid. Best effort; a payment on an old one is still matched. */
+async function cancelOldLinks(o: any) {
+  const want = new Set<string>((o.replaced_square_orders || []).filter(Boolean));
+  if (!want.size) return;
+  let cursor = "";
+  for (let page = 0; page < 5 && want.size; page++) {
+    const data = await square("/v2/online-checkout/payment-links?limit=100" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
+    for (const l of data.payment_links || []) {
+      if (!want.has(l.order_id)) continue;
+      want.delete(l.order_id);
+      try { await square("/v2/online-checkout/payment-links/" + l.id, { method: "DELETE" }); }
+      catch (err) { console.error("old link not cancelled", String(err)); }
+    }
+    cursor = data.cursor || "";
+    if (!cursor) break;
+  }
+}
+
 async function create(orderId: string, tipAsked: unknown) {
   const o = await loadOrder(orderId);
   if (!o) return json({ error: "NOT_FOUND" }, 404);
@@ -128,10 +147,11 @@ async function create(orderId: string, tipAsked: unknown) {
   try {
     if (!token()) throw new Error("NOT_CONNECTED");
     const loc = await location();
+    try { await cancelOldLinks(o); } catch (err) { console.error("cancel old links failed", String(err)); }
     const res = await square("/v2/online-checkout/payment-links", {
       method: "POST",
       body: JSON.stringify({
-        idempotency_key: o.id + "-" + total + (pickTip ? "-p" : tipsOn ? "-t" : ""),
+        idempotency_key: o.id + "-" + count + "-" + total + (pickTip ? "-p" : tipsOn ? "-t" : "") + "-" + (o.replaced_square_orders || []).length,
         quick_pay: {
           name: "Sona Magnets order #" + o.order_no + " (" + count + (count === 1 ? " magnet" : " magnets") + (tip ? " + $" + tip + " tip" : "") + ")",
           price_money: { amount: Math.round(total * 100), currency: "USD" },
@@ -147,7 +167,7 @@ async function create(orderId: string, tipAsked: unknown) {
       }),
     });
     const link = res.payment_link;
-    await db.from("orders").update({ pay_status: "pending", pay_url: link.url, pay_amount: total, square_order_id: link.order_id }).eq("id", o.id);
+    await db.from("orders").update({ pay_status: "pending", pay_url: link.url, pay_amount: total, square_order_id: link.order_id, pay_link_id: link.id }).eq("id", o.id);
     return json({ url: link.url, amount: total });
   } catch (err) {
     console.error("create failed", String(err));
@@ -161,13 +181,16 @@ async function status(orderId: string) {
   const o = await loadOrder(orderId);
   if (!o) return json({ error: "NOT_FOUND" }, 404);
   if (o.paid_at) return json({ paid: true, order_no: o.order_no, tip: Number(o.tip_amount) || 0 });
-  if (!o.square_order_id || !token()) return json({ paid: false, url: o.pay_url, order_no: o.order_no });
+  const squareOrders = [o.square_order_id, ...(o.replaced_square_orders || [])].filter(Boolean);
+  if (!squareOrders.length || !token()) return json({ paid: false, url: o.pay_url, order_no: o.order_no });
   try {
-    const so = (await square("/v2/orders/" + o.square_order_id)).order;
-    for (const t of so?.tenders || []) {
-      if (!t.payment_id) continue;
-      const pay = (await square("/v2/payments/" + t.payment_id)).payment;
-      if (pay?.status === "COMPLETED") { await markPaid(o, pay); return json({ paid: true, order_no: o.order_no, tip: tipOf(o, pay) }); }
+    for (const sid of squareOrders) {
+      const so = (await square("/v2/orders/" + sid)).order;
+      for (const t of so?.tenders || []) {
+        if (!t.payment_id) continue;
+        const pay = (await square("/v2/payments/" + t.payment_id)).payment;
+        if (pay?.status === "COMPLETED") { await markPaid(o, pay); return json({ paid: true, order_no: o.order_no, tip: tipOf(o, pay) }); }
+      }
     }
   } catch (err) { console.error("status failed", String(err)); }
   return json({ paid: false, url: o.pay_url, order_no: o.order_no });
@@ -235,7 +258,9 @@ async function webhook(req: Request) {
     const evt = JSON.parse(raw);
     const pay = evt?.data?.object?.payment;
     if (pay && pay.status === "COMPLETED" && pay.order_id) {
-      const { data } = await db.from("orders").select("id, paid_at, pay_amount, order_photos(qty)").eq("square_order_id", pay.order_id).maybeSingle();
+      let { data } = await db.from("orders").select("id, paid_at, pay_amount, order_photos(qty)").eq("square_order_id", pay.order_id).maybeSingle();
+      // a payment page from before photos were added to the order
+      if (!data) ({ data } = await db.from("orders").select("id, paid_at, pay_amount, order_photos(qty)").contains("replaced_square_orders", [pay.order_id]).maybeSingle());
       if (data) await markPaid(data, pay);
     }
   } catch (err) { console.error("webhook failed", String(err)); }
