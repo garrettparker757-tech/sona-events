@@ -226,7 +226,7 @@
       at: Date.now(), nextId: state.nextId, orderId: state.orderId, addTo: state.addTo,
       name: $('guest-name').value, contact: $('guest-contact').value, note: $('guest-note').value,
       items: state.items.filter(function (it) { return it.stored; }).map(function (it) {
-        return { id: it.id, iw: it.iw, ih: it.ih, small: it.small, fit: !!it.fit, zoom: it.zoom, cx: it.cx, cy: it.cy, fz: it.fz, fx: it.fx, fy: it.fy, os: it.os == null ? null : it.os, ox: it.ox == null ? null : it.ox, oy: it.oy == null ? null : it.oy, qty: it.qty, uploaded: it.uploaded };
+        return { id: it.id, iw: it.iw, ih: it.ih, small: it.small, fit: !!it.fit, zoom: it.zoom, cx: it.cx, cy: it.cy, fz: it.fz, fx: it.fx, fy: it.fy, os: it.os == null ? null : it.os, ox: it.ox == null ? null : it.ox, oy: it.oy == null ? null : it.oy, ovOff: !!it.ovOff, qty: it.qty, uploaded: it.uploaded };
       })
     };
   }
@@ -288,7 +288,7 @@
       var qty = Math.max(1, Math.min(m.qty || 1, room)); room -= qty;
       state.items.push({ id: m.id, img: img, iw: img.naturalWidth, ih: img.naturalHeight, small: !!m.small, blob: blob, stored: true,
         fit: !!m.fit, zoom: m.zoom || 1, cx: m.cx == null ? 0.5 : m.cx, cy: m.cy == null ? 0.5 : m.cy,
-        fz: m.fz || 1, fx: m.fx == null ? 0.5 : m.fx, fy: m.fy == null ? 0.5 : m.fy, os: m.os == null ? null : m.os, ox: m.ox == null ? null : m.ox, oy: m.oy == null ? null : m.oy, qty: qty, rev: 0, uploaded: m.uploaded || null });
+        fz: m.fz || 1, fx: m.fx == null ? 0.5 : m.fx, fy: m.fy == null ? 0.5 : m.fy, os: m.os == null ? null : m.os, ox: m.ox == null ? null : m.ox, oy: m.oy == null ? null : m.oy, ovOff: !!m.ovOff, qty: qty, rev: 0, uploaded: m.uploaded || null });
       C.normalize(state.items[state.items.length - 1]); C.normalizeFit(state.items[state.items.length - 1]);
     }
     if (!state.items.length) { await draftClear(); return; }
@@ -435,8 +435,11 @@
     syncMode(); syncOv();
   }
   function syncOv() {
-    var it = state.editing, on = !!state.overlay, ovMode = on && state.editTarget === 'overlay';
-    $('move-seg').hidden = !on;
+    var it = state.editing, on = !!state.overlay, off = !!(it && it.ovOff), ovMode = on && !off && state.editTarget === 'overlay';
+    $('move-seg').hidden = !on || off;
+    $('eov-off').hidden = !on;
+    $('eov-off').textContent = off ? 'Add the overlay back' : 'Remove the overlay from this photo';
+    $('eov-off').className = 'btn small' + (off ? ' primary' : '');
     $('move-photo').setAttribute('aria-pressed', String(!ovMode));
     $('move-ov').setAttribute('aria-pressed', String(ovMode));
     $('eov-tools').hidden = !ovMode;
@@ -453,6 +456,13 @@
     it.os = C.clamp(s, 0.1, 2);
     editor.draw(); syncOv(); saveDraft();
   }
+  /* not everyone wants the overlay: it can come off a photo completely, and go back on */
+  $('eov-off').addEventListener('click', function () {
+    var it = state.editing; if (!it) return;
+    it.ovOff = !it.ovOff;
+    if (it.ovOff) state.editTarget = 'photo';
+    editor.draw(); syncMode(); syncOv(); saveDraft();
+  });
   $('move-photo').addEventListener('click', function () { setTarget('photo'); });
   $('move-ov').addEventListener('click', function () { setTarget('overlay'); });
   $('eov-size').addEventListener('input', function () { resizeOv(parseFloat(this.value) || 1); });
@@ -475,7 +485,7 @@
   }
   function syncHelp() {
     var it = state.editing; if (!it) return;
-    $('ed-help').textContent = state.editTarget === 'overlay' && state.overlay ? 'Drag the overlay to put it where you like. Use the slider, or pinch, to make it bigger or smaller.'
+    $('ed-help').textContent = state.editTarget === 'overlay' && state.overlay && !it.ovOff ? 'Drag the overlay to put it where you like. Use the slider, or pinch, to make it bigger or smaller.'
       : !it.fit ? 'Drag the photo with your finger to move it.'
       : C.getZoom(it) <= 1.005 ? 'Your whole photo is on the magnet with white filling the rest. Nothing is cut off. Zoom in a little to shrink the white.'
       : 'Zoomed in: the white is smaller and a little is trimmed off the ends. Drag to choose which part shows.';
@@ -674,7 +684,8 @@
       for (var attempt = 0; attempt < 3; attempt++) {
         var photos = state.items.map(function (x) {
           var row = { path: x.uploaded, qty: x.qty, zoom: x.zoom, cx: x.cx, cy: x.cy, fit: !!x.fit, fit_zoom: x.fz || 1, fit_x: x.fx == null ? 0.5 : x.fx, fit_y: x.fy == null ? 0.5 : x.fy };
-          if (state.overlay && x.os != null && isFinite(x.os)) { row.ov_scale = x.os; row.ov_x = x.ox == null ? 0.5 : x.ox; row.ov_y = x.oy == null ? 0.5 : x.oy; }
+          if (state.overlay && x.ovOff) row.ov_off = true;
+          else if (state.overlay && x.os != null && isFinite(x.os)) { row.ov_scale = x.os; row.ov_x = x.ox == null ? 0.5 : x.ox; row.ov_y = x.oy == null ? 0.5 : x.oy; }
           return row;
         });
         res = state.addTo

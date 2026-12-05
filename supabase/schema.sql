@@ -55,3 +55,4 @@
 -- Per-photo overlay placement (migration per_photo_overlay_position): order_photos.ov_scale / ov_x / ov_y,
 -- empty = the event's placement. Saved by submit_order, staff_submit_order and add_to_order (photo_num keeps
 -- them within 0.1-2 for size and -0.5-1.5 for position); used for previews and print sheets.
+-- order_photos.ov_off (migration per_photo_overlay_off): the guest took the overlay off this photo; it prints without it.

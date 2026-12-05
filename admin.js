@@ -523,7 +523,7 @@
     var seq = ++state.loadSeq;
     var both = await Promise.all([
       sb.from('orders')
-        .select('id, order_no, guest_name, contact, note, status, created_at, paid_at, paid_amount, pay_status, square_payment_id, staff_made, ready_at, tip_amount, order_photos(id, path, qty, printed_at, created_at, crop_zoom, crop_x, crop_y, crop_fit, fit_zoom, fit_x, fit_y, ov_scale, ov_x, ov_y, claimed_at, claimed_by)')
+        .select('id, order_no, guest_name, contact, note, status, created_at, paid_at, paid_amount, pay_status, square_payment_id, staff_made, ready_at, tip_amount, order_photos(id, path, qty, printed_at, created_at, crop_zoom, crop_x, crop_y, crop_fit, fit_zoom, fit_x, fit_y, ov_scale, ov_x, ov_y, ov_off, claimed_at, claimed_by)')
         .eq('event_id', ev.id).order('order_no', { ascending: true }),
       sb.from('events').select('*').eq('id', ev.id).maybeSingle()
     ]);
@@ -595,7 +595,7 @@
     return { zoom: Number(p.crop_zoom) || 1, cx: p.crop_x == null ? 0.5 : Number(p.crop_x), cy: p.crop_y == null ? 0.5 : Number(p.crop_y), fit: p.crop_fit === true,
       fz: Number(p.fit_zoom) || 1, fx: p.fit_x == null ? 0.5 : Number(p.fit_x), fy: p.fit_y == null ? 0.5 : Number(p.fit_y),
       /* the guest's own placement of the overlay, if they moved it */
-      os: p.ov_scale == null ? null : Number(p.ov_scale), ox: p.ov_x == null ? null : Number(p.ov_x), oy: p.ov_y == null ? null : Number(p.ov_y) };
+      os: p.ov_scale == null ? null : Number(p.ov_scale), ox: p.ov_x == null ? null : Number(p.ov_x), oy: p.ov_y == null ? null : Number(p.ov_y), ovOff: p.ov_off === true };
   }
   /* front = true draws only the front of the magnet (every picture on screen); without it the whole
      printed square is drawn, including the part that rolls over the edge (the print sheets). */
@@ -603,7 +603,7 @@
     var g = canvas.getContext('2d');
     g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);
     g.imageSmoothingQuality = 'high';
-    var item = { img: pic.img, iw: pic.iw, ih: pic.ih, zoom: f.zoom, cx: f.cx, cy: f.cy, fit: f.fit, fz: f.fz, fx: f.fx, fy: f.fy, os: f.os, ox: f.ox, oy: f.oy };
+    var item = { img: pic.img, iw: pic.iw, ih: pic.ih, zoom: f.zoom, cx: f.cx, cy: f.cy, fit: f.fit, fz: f.fz, fx: f.fx, fy: f.fy, os: f.os, ox: f.ox, oy: f.oy, ovOff: f.ovOff };
     if (front) { C.drawFront(g, item, state.overlay, canvas.width); return; }
     C.drawCrop(g, item, 0, 0, canvas.width);
     C.drawOverlay(g, C.overlayFor(state.overlay, item), 0, 0, canvas.width);
@@ -992,7 +992,7 @@
     $('fix-save').className = 'btn' + (more ? ' small' : ' primary');
     try {
       var pic = await photoPic(photo.path), f = framing(photo);
-      state.fixing = { order: order, photo: photo, item: { img: pic.img, iw: pic.iw, ih: pic.ih, zoom: f.zoom, cx: f.cx, cy: f.cy, fit: f.fit, fz: f.fz, fx: f.fx, fy: f.fy, os: f.os, ox: f.ox, oy: f.oy } };
+      state.fixing = { order: order, photo: photo, item: { img: pic.img, iw: pic.iw, ih: pic.ih, zoom: f.zoom, cx: f.cx, cy: f.cy, fit: f.fit, fz: f.fz, fx: f.fx, fy: f.fy, os: f.os, ox: f.ox, oy: f.oy, ovOff: f.ovOff } };
       C.normalize(state.fixing.item); C.normalizeFit(state.fixing.item);
       $('fix').hidden = false;
       fixEditor.draw(); fixButtons();

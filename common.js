@@ -145,7 +145,7 @@
   /* A photo can carry its own placement of the overlay (os = size, ox / oy = centre, on the front);
      without one it uses the event's. */
   function overlayFor(ov, it) {
-    if (!ov) return null;
+    if (!ov || (it && it.ovOff)) return null;   /* the guest took the overlay off this photo */
     if (!it || it.os == null || !isFinite(it.os)) return ov;
     return { img: ov.img, iw: ov.iw, ih: ov.ih, scale: it.os, cx: it.ox == null ? ov.cx : it.ox, cy: it.oy == null ? ov.cy : it.oy };
   }
@@ -195,7 +195,7 @@
   /* Wires a canvas so one finger drags, two fingers pinch, arrow keys nudge. */
   /* getTarget (optional) returns 'overlay' when the finger should move the overlay instead of the photo. */
   function attachEditor(canvas, getItem, onChange, getOverlay, getTarget) {
-    function overlayMode() { return !!(getTarget && getTarget() === 'overlay' && getOverlay && getOverlay()); }
+    function overlayMode() { var it = getItem(); return !!(getTarget && getTarget() === 'overlay' && getOverlay && getOverlay() && it && !it.ovOff); }
     var pts = new Map(), lastDist = 0;
     function draw() {
       var it = getItem(); if (!it) return;
