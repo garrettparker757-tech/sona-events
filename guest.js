@@ -137,7 +137,16 @@
     return { step: 1, line: ahead ? (ahead === 1 ? '1 order ahead of yours' : ahead + ' orders ahead of yours') : 'You are next in line',
       sub: 'Keep this page open. It changes to Ready when your magnets are done.' };
   }
-  function canAdd(p) { return !!p && p.status === 'new' && !p.printed && !p.paid && !p.ready && p.pay_status !== 'paid'; }
+  function canAdd(p) { return !!p && p.status === 'new' && !p.printed && !p.paid && !p.ready && p.pay_status !== 'paid' && roomToAdd(); }
+  /* no "add more" when the order already has as many magnets as the event allows, or orders are closed */
+  function roomToAdd() {
+    var ev = state.event; if (!ev) return true;
+    if (ev.status && ev.status !== 'live') return false;
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem(storeKey()) || 'null'); } catch (err) {}
+    if (!saved || saved.id !== tracking.id || !saved.count) return true;
+    return saved.count < ev.max_magnets;
+  }
   function showProgress(p, compact) {
     var t = progressText(p), ready = p.ready && p.status !== 'done', addable = canAdd(p) && !STAFF;
     if (compact) $('last-add').hidden = !addable;
