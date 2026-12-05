@@ -226,7 +226,7 @@
       at: Date.now(), nextId: state.nextId, orderId: state.orderId, addTo: state.addTo,
       name: $('guest-name').value, contact: $('guest-contact').value, note: $('guest-note').value,
       items: state.items.filter(function (it) { return it.stored; }).map(function (it) {
-        return { id: it.id, iw: it.iw, ih: it.ih, small: it.small, fit: !!it.fit, zoom: it.zoom, cx: it.cx, cy: it.cy, fz: it.fz, fx: it.fx, fy: it.fy, qty: it.qty, uploaded: it.uploaded };
+        return { id: it.id, iw: it.iw, ih: it.ih, small: it.small, fit: !!it.fit, zoom: it.zoom, cx: it.cx, cy: it.cy, fz: it.fz, fx: it.fx, fy: it.fy, os: it.os == null ? null : it.os, ox: it.ox == null ? null : it.ox, oy: it.oy == null ? null : it.oy, qty: it.qty, uploaded: it.uploaded };
       })
     };
   }
@@ -288,7 +288,7 @@
       var qty = Math.max(1, Math.min(m.qty || 1, room)); room -= qty;
       state.items.push({ id: m.id, img: img, iw: img.naturalWidth, ih: img.naturalHeight, small: !!m.small, blob: blob, stored: true,
         fit: !!m.fit, zoom: m.zoom || 1, cx: m.cx == null ? 0.5 : m.cx, cy: m.cy == null ? 0.5 : m.cy,
-        fz: m.fz || 1, fx: m.fx == null ? 0.5 : m.fx, fy: m.fy == null ? 0.5 : m.fy, qty: qty, rev: 0, uploaded: m.uploaded || null });
+        fz: m.fz || 1, fx: m.fx == null ? 0.5 : m.fx, fy: m.fy == null ? 0.5 : m.fy, os: m.os == null ? null : m.os, ox: m.ox == null ? null : m.ox, oy: m.oy == null ? null : m.oy, qty: qty, rev: 0, uploaded: m.uploaded || null });
       C.normalize(state.items[state.items.length - 1]); C.normalizeFit(state.items[state.items.length - 1]);
     }
     if (!state.items.length) { await draftClear(); return; }
@@ -427,20 +427,56 @@
   }
 
   /* ---------- adjust one photo ---------- */
-  var editor = C.attachEditor($('editor-canvas'), function () { return state.editing; }, function () { syncZoom(); saveDraft(); }, function () { return state.overlay; });
+  var editor = C.attachEditor($('editor-canvas'), function () { return state.editing; }, function () { syncZoom(); syncOv(); saveDraft(); }, function () { return state.overlay; }, function () { return state.editTarget; });
+  /* With an overlay, the guest picks what their finger moves: the photo, or the overlay on top of it. */
+  state.editTarget = 'photo';
+  function setTarget(t) {
+    state.editTarget = t === 'overlay' && state.overlay ? 'overlay' : 'photo';
+    syncMode(); syncOv();
+  }
+  function syncOv() {
+    var it = state.editing, on = !!state.overlay, ovMode = on && state.editTarget === 'overlay';
+    $('move-seg').hidden = !on;
+    $('move-photo').setAttribute('aria-pressed', String(!ovMode));
+    $('move-ov').setAttribute('aria-pressed', String(ovMode));
+    $('eov-tools').hidden = !ovMode;
+    $('editor-canvas').setAttribute('aria-label', ovMode ? 'Your photo with the overlay. Drag to move the overlay.' : 'Your photo. Drag to move it.');
+    if (!it || !on) return;
+    var s = it.os != null && isFinite(it.os) ? it.os : state.overlay.scale;
+    $('eov-size').value = s;
+    $('eov-smaller').disabled = s <= 0.101; $('eov-bigger').disabled = s >= 1.999;
+    $('eov-reset').disabled = it.os == null;
+  }
+  function resizeOv(s) {
+    var it = state.editing; if (!it || !state.overlay) return;
+    C.ownOverlay(it, state.overlay);
+    it.os = C.clamp(s, 0.1, 2);
+    editor.draw(); syncOv(); saveDraft();
+  }
+  $('move-photo').addEventListener('click', function () { setTarget('photo'); });
+  $('move-ov').addEventListener('click', function () { setTarget('overlay'); });
+  $('eov-size').addEventListener('input', function () { resizeOv(parseFloat(this.value) || 1); });
+  $('eov-bigger').addEventListener('click', function () { var it = state.editing; if (it) resizeOv((it.os != null ? it.os : state.overlay.scale) * 1.15); });
+  $('eov-smaller').addEventListener('click', function () { var it = state.editing; if (it) resizeOv((it.os != null ? it.os : state.overlay.scale) / 1.15); });
+  $('eov-reset').addEventListener('click', function () {
+    var it = state.editing; if (!it) return;
+    it.os = null; it.ox = null; it.oy = null;
+    editor.draw(); syncOv(); saveDraft();
+  });
   /* Fill crops the photo to the square. Fit keeps the whole photo and puts white around it. */
   function syncMode() {
     var it = state.editing; if (!it) return;
     $('mode-fill').setAttribute('aria-pressed', String(!it.fit));
     $('mode-fit').setAttribute('aria-pressed', String(!!it.fit));
     /* a fitted photo zooms too, as far as the point where its white bars are gone */
-    $('zoom-tools').hidden = !!it.fit && C.fitMax(it) < 1.03;
+    $('zoom-tools').hidden = state.editTarget === 'overlay' || (!!it.fit && C.fitMax(it) < 1.03);
     $('zoom').max = C.zoomMax(it);
     syncHelp();
   }
   function syncHelp() {
     var it = state.editing; if (!it) return;
-    $('ed-help').textContent = !it.fit ? 'Drag the photo with your finger to move it.'
+    $('ed-help').textContent = state.editTarget === 'overlay' && state.overlay ? 'Drag the overlay to put it where you like. Use the slider, or pinch, to make it bigger or smaller.'
+      : !it.fit ? 'Drag the photo with your finger to move it.'
       : C.getZoom(it) <= 1.005 ? 'Your whole photo is on the magnet with white filling the rest. Nothing is cut off. Zoom in a little to shrink the white.'
       : 'Zoomed in: the white is smaller and a little is trimmed off the ends. Drag to choose which part shows.';
   }
@@ -466,9 +502,9 @@
     editor.draw(); syncZoom(); saveDraft();
   }
   function openEditor(it) {
-    state.editing = it;
+    state.editing = it; state.editTarget = 'photo';
     $('editor').hidden = false;
-    editor.draw(); syncMode(); syncZoom();
+    editor.draw(); syncMode(); syncZoom(); syncOv();
     try { $('editor-done').focus({ preventScroll: true }); } catch (err) {}
   }
   function closeEditor() {
@@ -636,7 +672,11 @@
       progress('Almost done.', state.items.length, steps);
       var res = null;
       for (var attempt = 0; attempt < 3; attempt++) {
-        var photos = state.items.map(function (x) { return { path: x.uploaded, qty: x.qty, zoom: x.zoom, cx: x.cx, cy: x.cy, fit: !!x.fit, fit_zoom: x.fz || 1, fit_x: x.fx == null ? 0.5 : x.fx, fit_y: x.fy == null ? 0.5 : x.fy }; });
+        var photos = state.items.map(function (x) {
+          var row = { path: x.uploaded, qty: x.qty, zoom: x.zoom, cx: x.cx, cy: x.cy, fit: !!x.fit, fit_zoom: x.fz || 1, fit_x: x.fx == null ? 0.5 : x.fx, fit_y: x.fy == null ? 0.5 : x.fy };
+          if (state.overlay && x.os != null && isFinite(x.os)) { row.ov_scale = x.os; row.ov_x = x.ox == null ? 0.5 : x.ox; row.ov_y = x.oy == null ? 0.5 : x.oy; }
+          return row;
+        });
         res = state.addTo
           ? await sb.rpc('add_to_order', { p_order_id: state.orderId, p_photos: photos })
           : STAFF
@@ -885,7 +925,7 @@
         var g = c.getContext('2d');
         g.fillStyle = '#fff'; g.fillRect(0, 0, px, px); g.imageSmoothingQuality = 'high';
         C.drawCrop(g, it, 0, 0, px);
-        C.drawOverlay(g, state.overlay, 0, 0, px);
+        C.drawOverlay(g, C.overlayFor(state.overlay, it), 0, 0, px);
         images[p.id] = c.toDataURL('image/jpeg', 0.92);
         for (var i = 0; i < p.qty; i++) slots.push(p);
       });

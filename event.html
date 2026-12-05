@@ -165,8 +165,22 @@
       <button type="button" id="mode-fill" aria-pressed="true">Fill the magnet</button>
       <button type="button" id="mode-fit" aria-pressed="false">Fit whole photo</button>
     </div>
+    <div class="seg fitseg" role="group" aria-label="What your finger moves" id="move-seg" hidden>
+      <button type="button" id="move-photo" aria-pressed="true">Move the photo</button>
+      <button type="button" id="move-ov" aria-pressed="false">Move the overlay</button>
+    </div>
     <p id="ed-help">Drag the photo with your finger to move it.</p>
     <canvas id="editor-canvas" width="720" height="720" tabindex="0" aria-label="Your photo. Drag to move it."></canvas>
+    <div class="stack" id="eov-tools" hidden>
+      <label class="zoomslide" for="eov-size">Slide to resize the overlay
+        <input type="range" id="eov-size" min="0.1" max="2" step="any" value="1">
+      </label>
+      <div class="zoomrow">
+        <button class="btn" type="button" id="eov-smaller">&minus; Smaller</button>
+        <button class="btn" type="button" id="eov-bigger">+ Bigger</button>
+      </div>
+      <button class="btn small" type="button" id="eov-reset">Put the overlay back</button>
+    </div>
     <div class="stack" id="zoom-tools">
       <label class="zoomslide" for="zoom">Slide to zoom
         <input type="range" id="zoom" min="1" max="3" step="any" value="1">

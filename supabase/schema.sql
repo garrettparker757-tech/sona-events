@@ -51,3 +51,7 @@
 
 -- Free events (migration free_events): events.free. A trigger keeps show_prices and pay_online off when free;
 -- get_event returns free, and prices/payment as off for a free event. The guest page says the magnets are free.
+
+-- Per-photo overlay placement (migration per_photo_overlay_position): order_photos.ov_scale / ov_x / ov_y,
+-- empty = the event's placement. Saved by submit_order, staff_submit_order and add_to_order (photo_num keeps
+-- them within 0.1-2 for size and -0.5-1.5 for position); used for previews and print sheets.

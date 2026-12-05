@@ -142,6 +142,18 @@
     var ar = ov.iw / ov.ih, w = F * ov.scale * (ar >= 1 ? 1 : ar), h = w / ar;
     return { x: fx + ov.cx * F - w / 2, y: fy + ov.cy * F - h / 2, w: w, h: h, F: F };
   }
+  /* A photo can carry its own placement of the overlay (os = size, ox / oy = centre, on the front);
+     without one it uses the event's. */
+  function overlayFor(ov, it) {
+    if (!ov) return null;
+    if (!it || it.os == null || !isFinite(it.os)) return ov;
+    return { img: ov.img, iw: ov.iw, ih: ov.ih, scale: it.os, cx: it.ox == null ? ov.cx : it.ox, cy: it.oy == null ? ov.cy : it.oy };
+  }
+  /* Start a photo's own placement from the event's, the first time it is moved. */
+  function ownOverlay(it, ov) {
+    if (it.os == null || !isFinite(it.os)) { it.os = ov.scale; it.ox = ov.cx; it.oy = ov.cy; }
+    it.os = clamp(it.os, 0.1, 2); it.ox = clamp(it.ox, -0.5, 1.5); it.oy = clamp(it.oy, -0.5, 1.5);
+  }
   /* (x, y, size) is where the printed photo square sits on the canvas. */
   function drawOverlay(g, ov, x, y, size) {
     if (!ov || !ov.img) return;
@@ -176,12 +188,14 @@
     g.save();
     g.beginPath(); g.rect(0, 0, n, n); g.clip();
     drawCrop(g, it, o, o, full);
-    if (ov) drawOverlay(g, ov, o, o, full);
+    if (ov) drawOverlay(g, overlayFor(ov, it), o, o, full);
     g.restore();
   }
 
   /* Wires a canvas so one finger drags, two fingers pinch, arrow keys nudge. */
-  function attachEditor(canvas, getItem, onChange, getOverlay) {
+  /* getTarget (optional) returns 'overlay' when the finger should move the overlay instead of the photo. */
+  function attachEditor(canvas, getItem, onChange, getOverlay, getTarget) {
+    function overlayMode() { return !!(getTarget && getTarget() === 'overlay' && getOverlay && getOverlay()); }
     var pts = new Map(), lastDist = 0;
     function draw() {
       var it = getItem(); if (!it) return;
@@ -213,7 +227,19 @@
       var it = getItem(); if (!it) return;
       var prev = pts.get(e.pointerId), cur = { x: e.clientX, y: e.clientY };
       pts.set(e.pointerId, cur);
-      if (pts.size === 1) {
+      if (overlayMode()) {
+        ownOverlay(it, getOverlay());
+        var W = canvas.getBoundingClientRect().width || 1;   /* the canvas is the front of the magnet */
+        if (pts.size === 1) {
+          it.ox = clamp(it.ox + (cur.x - prev.x) / W, -0.5, 1.5);
+          it.oy = clamp(it.oy + (cur.y - prev.y) / W, -0.5, 1.5);
+        } else if (pts.size === 2) {
+          var pair = Array.from(pts.values());
+          var gap = Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y);
+          if (lastDist > 0 && gap > 0) it.os = clamp(it.os * gap / lastDist, 0.1, 2);
+          lastDist = gap;
+        }
+      } else if (pts.size === 1) {
         if (it.fit) fitMoveBy(it, cur.x - prev.x, cur.y - prev.y);
         else {
           var k = cropRect(it).s / (canvas.getBoundingClientRect().width * frontScale());
@@ -236,7 +262,11 @@
       var d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
       if (!d) return;
       e.preventDefault();
-      if (it.fit) fitMoveBy(it, -d[0], -d[1]); else moveBy(it, d[0], d[1]);
+      if (overlayMode()) {
+        ownOverlay(it, getOverlay());
+        var k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+        it.ox = clamp(it.ox + k[0] / 50, -0.5, 1.5); it.oy = clamp(it.oy + k[1] / 50, -0.5, 1.5);
+      } else if (it.fit) fitMoveBy(it, -d[0], -d[1]); else moveBy(it, d[0], d[1]);
       draw(); onChange(it);
     });
     return { draw: draw };
@@ -295,5 +325,5 @@
     });
   }
 
-  window.SonaCommon = { signPdf: signPdf, fitMax: fitMax, normalizeFit: normalizeFit, zoomMax: zoomMax, getZoom: getZoom, setZoom: setZoom, drawFront: drawFront, overlayRect: overlayRect, drawOverlay: drawOverlay, loadOverlayImage: loadOverlayImage, overlayUrl: overlayUrl, clamp: clamp, cropRect: cropRect, normalize: normalize, drawCrop: drawCrop, loadPhoto: loadPhoto, priceFor: priceFor, money: money, nearestPacks: nearestPacks, packs: packs, packSizes: packSizes, oneMore: oneMore, uuid: uuid, attachEditor: attachEditor };
+  window.SonaCommon = { signPdf: signPdf, fitMax: fitMax, normalizeFit: normalizeFit, zoomMax: zoomMax, getZoom: getZoom, setZoom: setZoom, drawFront: drawFront, overlayRect: overlayRect, drawOverlay: drawOverlay, overlayFor: overlayFor, ownOverlay: ownOverlay, loadOverlayImage: loadOverlayImage, overlayUrl: overlayUrl, clamp: clamp, cropRect: cropRect, normalize: normalize, drawCrop: drawCrop, loadPhoto: loadPhoto, priceFor: priceFor, money: money, nearestPacks: nearestPacks, packs: packs, packSizes: packSizes, oneMore: oneMore, uuid: uuid, attachEditor: attachEditor };
 })();
