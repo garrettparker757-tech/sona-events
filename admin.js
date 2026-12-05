@@ -297,6 +297,7 @@
     $('page-title').textContent = ev.name;
     $('sign-name').textContent = ev.name;
     $('sign-qr').href = signUrl(ev);
+    renderPrintWith();
     /* staff's own order: same photo tools, no payment, no limit, any event status */
     $('own-order').href = '/admin/order/' + encodeURIComponent(ev.slug) + '?staff=1';
     /* the home screen app opens new tabs in a separate browser that is not signed in, so stay in the app */
@@ -346,7 +347,7 @@
     state.event = res.data; renderStatus();
   }
   function openEvent(ev) {
-    state.event = ev; state.orders = []; state.sig = ''; state.known = null; state.fresh = {};
+    state.event = ev; state.orders = []; state.partner = null; state.sig = ''; state.known = null; state.fresh = {};
     state.filter = 'todo'; state.query = ''; $('order-search').value = ''; renderFilter(); clearNew();
     var url = guestUrl(ev);
     $('guest-link').textContent = url;
@@ -518,13 +519,12 @@
   function heldElsewhere(p) {
     return !p.printed_at && p.claimed_at && p.claimed_by && p.claimed_by !== DEVICE && Date.now() - when(p.claimed_at) < HOLD_MS;
   }
+  var ORDER_COLS = 'id, order_no, guest_name, contact, note, status, created_at, paid_at, paid_amount, pay_status, square_payment_id, staff_made, ready_at, tip_amount, order_photos(id, path, qty, printed_at, created_at, crop_zoom, crop_x, crop_y, crop_fit, fit_zoom, fit_x, fit_y, ov_scale, ov_x, ov_y, ov_off, claimed_at, claimed_by)';
   async function loadOrders() {
     var ev = state.event; if (!ev) return;
     var seq = ++state.loadSeq;
     var both = await Promise.all([
-      sb.from('orders')
-        .select('id, order_no, guest_name, contact, note, status, created_at, paid_at, paid_amount, pay_status, square_payment_id, staff_made, ready_at, tip_amount, order_photos(id, path, qty, printed_at, created_at, crop_zoom, crop_x, crop_y, crop_fit, fit_zoom, fit_x, fit_y, ov_scale, ov_x, ov_y, ov_off, claimed_at, claimed_by)')
-        .eq('event_id', ev.id).order('order_no', { ascending: true }),
+      sb.from('orders').select(ORDER_COLS).eq('event_id', ev.id).order('order_no', { ascending: true }),
       sb.from('events').select('*').eq('id', ev.id).maybeSingle()
     ]);
     var res = both[0], evRes = both[1];
@@ -540,7 +540,9 @@
     }
     state.known = {};
     res.data.forEach(function (o) { state.known[o.id] = true; });
-    var sig = JSON.stringify(res.data);
+    await loadPartner();
+    if (seq !== state.loadSeq || !state.event) return;
+    var sig = JSON.stringify(res.data) + (state.partner ? JSON.stringify(state.partner.orders) + state.partner.event.name : '');
     state.orders = res.data;
     checkPending();
     /* a hold on another device runs out with time, so redraw while any is showing */
@@ -548,11 +550,93 @@
     if (sig !== state.sig || holds) { state.sig = sig; renderOrders(); }
     note('queue-msg', 'In step with your other devices.');
   }
+  /* ---------- two events sharing print sheets ----------
+     Each event points at the other (print_with). The waiting magnets of the other event join this
+     event's sheets, each printed with its own event's overlay (or none). */
+  function allOrders() { return state.partner ? state.orders.concat(state.partner.orders) : state.orders; }
+  async function fetchOverlay(ev) {
+    try {
+      var r = await sb.storage.from('overlays').download(ev.overlay_path);
+      if (r.error) throw r.error;
+      var pic = await decodeBlob(r.data);
+      return { img: pic.img, iw: pic.iw, ih: pic.ih, scale: Number(ev.overlay_scale) || 1, cx: ev.overlay_x == null ? 0.5 : Number(ev.overlay_x), cy: ev.overlay_y == null ? 0.5 : Number(ev.overlay_y) };
+    } catch (err) { return null; }
+  }
+  async function loadPartner() {
+    var ev = state.event, pid = ev && ev.print_with;
+    if (!pid || pid === ev.id) { state.partner = null; renderPrintWith(); return; }
+    var got = await Promise.all([
+      sb.from('orders').select(ORDER_COLS).eq('event_id', pid).order('order_no', { ascending: true }),
+      sb.from('events').select('*').eq('id', pid).maybeSingle()
+    ]);
+    if (got[0].error || got[1].error) return;   /* keep what we had until the connection is back */
+    var pev = got[1].data;
+    if (!pev || !state.event || state.event.print_with !== pid) { state.partner = null; renderPrintWith(); return; }
+    got[0].data.forEach(function (o) { o.order_photos.sort(byCreated); });
+    var key = pev.overlay_path ? [pev.overlay_path, pev.overlay_scale, pev.overlay_x, pev.overlay_y].join('|') : '';
+    var old = state.partner && state.partner.event.id === pid ? state.partner : null;
+    var ov = !key ? null : old && old.ovKey === key ? old.overlay : await fetchOverlay(pev);
+    state.partner = { event: pev, orders: got[0].data, overlay: ov, ovKey: !key || ov ? key : null };
+    renderPrintWith();
+  }
+  /* the other event's magnets carry its initials on the sheet label, which only fits a few letters */
+  function shortName(ev) {
+    var words = String(ev.name || '').replace(/[^A-Za-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean);
+    var tag = words.slice(0, 3).map(function (w) { return w[0].toUpperCase(); }).join('');
+    return tag || 'EV';
+  }
+  function rowOverlay(r) { return r.ev && state.partner && r.ev.id === state.partner.event.id ? state.partner.overlay : state.overlay; }
+  function renderPrintWith() {
+    var ev = state.event; if (!ev) return;
+    var sel = $('print-with'), keep = ev.print_with || '', busy = document.activeElement === sel;
+    if (!busy) sel.replaceChildren();
+    if (!busy) { var none = document.createElement('option'); none.value = ''; none.textContent = 'No, only this event'; sel.appendChild(none); }
+    if (!busy) {
+      (state.events || []).forEach(function (x) {
+        if (x.id === ev.id || (x.status !== 'live' && x.id !== keep)) return;
+        var o = document.createElement('option'); o.value = x.id; o.textContent = x.name; sel.appendChild(o);
+      });
+      if (keep && !Array.prototype.some.call(sel.options, function (o) { return o.value === keep; })) {
+        var gone = document.createElement('option'); gone.value = keep; gone.textContent = state.partner ? state.partner.event.name : 'Another event'; sel.appendChild(gone);
+      }
+      sel.value = keep;
+    }
+    var p = state.partner, n = 0;
+    if (p) p.orders.forEach(function (o) { if (o.status !== 'done' && !awaitingPay(o)) o.order_photos.forEach(function (ph) { if (!ph.printed_at) n += ph.qty; }); });
+    $('print-with-note').hidden = !keep;
+    $('print-with-note').textContent = !keep ? '' : !p ? 'Loading the other event.'
+      : 'Sheets here also take ' + plural(n, 'waiting magnet') + ' from "' + p.event.name + '". On the sheet their labels start with "' + shortName(p.event) + '".' +
+        (p.event.overlay_path && !p.overlay ? ' Its overlay has not loaded yet, so they wait until it does.' : '');
+  }
+  $('print-with').addEventListener('change', async function () {
+    var ev = state.event; if (!ev) return;
+    var pick = this.value || null, before = ev.print_with || null, sel = this;
+    sel.disabled = true;
+    try {
+      /* pair both ways, and let go of any old pairing */
+      var ups = [sb.from('events').update({ print_with: pick }).eq('id', ev.id)];
+      if (before && before !== pick) ups.push(sb.from('events').update({ print_with: null }).eq('id', before).eq('print_with', ev.id));
+      if (pick) ups.push(sb.from('events').update({ print_with: ev.id }).eq('id', pick));
+      var out = await Promise.all(ups);
+      var bad = out.filter(function (r) { return r.error; })[0];
+      if (bad) throw bad.error;
+      ev.print_with = pick; state.event.print_with = pick;
+      (state.events || []).forEach(function (x) { if (x.id === ev.id) x.print_with = pick; if (x.id === pick) x.print_with = ev.id; if (before && x.id === before && before !== pick) x.print_with = null; });
+      state.partner = null; state.sig = '';
+      note('print-msg', pick ? 'Sheets now share space with the other event. The other event shares with this one too.' : 'Sheets are back to this event only.', 'good');
+      await loadOrders();
+    } catch (err) {
+      sel.value = before || '';
+      if (!lostSession(err)) note('print-msg', 'That did not save. Check the connection and try again.', 'bad');
+    }
+    sel.disabled = false;
+  });
+
   /* A sheet built here but not opened yet: keep its magnets reserved, and drop it if another device got there first. */
   function checkPending() {
     var pend = state.pending; if (!pend || pend.marked) return;
     var now = {};
-    state.orders.forEach(function (o) { o.order_photos.forEach(function (p) { now[p.id] = p; }); });
+    allOrders().forEach(function (o) { o.order_photos.forEach(function (p) { now[p.id] = p; }); });
     var lost = pend.rows.some(function (r) {
       var p = now[r.photo.id];
       return !p || (pend.claimed.indexOf(r.photo.id) >= 0 && (p.printed_at || heldElsewhere(p)));
@@ -599,29 +683,37 @@
   }
   /* front = true draws only the front of the magnet (every picture on screen); without it the whole
      printed square is drawn, including the part that rolls over the edge (the print sheets). */
-  function drawFramed(canvas, pic, f, front) {
+  function drawFramed(canvas, pic, f, front, eventOverlay) {
+    var base = eventOverlay === undefined ? state.overlay : eventOverlay;
     var g = canvas.getContext('2d');
     g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);
     g.imageSmoothingQuality = 'high';
     var item = { img: pic.img, iw: pic.iw, ih: pic.ih, zoom: f.zoom, cx: f.cx, cy: f.cy, fit: f.fit, fz: f.fz, fx: f.fx, fy: f.fy, os: f.os, ox: f.ox, oy: f.oy, ovOff: f.ovOff };
-    if (front) { C.drawFront(g, item, state.overlay, canvas.width); return; }
+    if (front) { C.drawFront(g, item, base, canvas.width); return; }
     C.drawCrop(g, item, 0, 0, canvas.width);
-    C.drawOverlay(g, C.overlayFor(state.overlay, item), 0, 0, canvas.width);
+    C.drawOverlay(g, C.overlayFor(base, item), 0, 0, canvas.width);
   }
   /* An online-pay order is held back from printing until Square says it is paid,
      or until staff choose to print it anyway (they will take payment at the table). */
   function awaitingPay(o) { return o.pay_status === 'pending' && !o.paid_at; }
   function awaitingCount() {
     var n = 0;
-    state.orders.forEach(function (o) { if (o.status !== 'done' && awaitingPay(o)) o.order_photos.forEach(function (p) { if (!p.printed_at) n += p.qty; }); });
+    allOrders().forEach(function (o) { if (o.status !== 'done' && awaitingPay(o)) o.order_photos.forEach(function (p) { if (!p.printed_at) n += p.qty; }); });
     return n;
   }
   function waitingRows() {
-    var rows = [];
-    state.orders.forEach(function (o) {
-      if (o.status === 'done' || awaitingPay(o)) return;
-      o.order_photos.forEach(function (p) { if (!p.printed_at && !heldElsewhere(p) && !onMySheet(p)) rows.push({ order: o, photo: p }); });
-    });
+    var rows = [], p = state.partner;
+    function add(list, ev) {
+      list.forEach(function (o) {
+        if (o.status === 'done' || awaitingPay(o)) return;
+        o.order_photos.forEach(function (ph) { if (!ph.printed_at && !heldElsewhere(ph) && !onMySheet(ph)) rows.push({ order: o, photo: ph, ev: ev }); });
+      });
+    }
+    add(state.orders, state.event);
+    /* the other event's magnets wait if its overlay has not loaded, so nothing prints without it */
+    if (p && (!p.event.overlay_path || p.overlay)) add(p.orders, p.event);
+    /* oldest first across both events, so nobody waits longer because of the other event */
+    if (p) rows.sort(function (a, b) { return byCreated(a.order, b.order) || byCreated(a.photo, b.photo); });
     return rows;
   }
   /* On the sheet this device has built but not opened yet. */
@@ -631,14 +723,14 @@
   }
   function mineCount() {
     var n = 0;
-    state.orders.forEach(function (o) { if (o.status !== 'done') o.order_photos.forEach(function (p) { if (onMySheet(p)) n += p.qty; }); });
+    allOrders().forEach(function (o) { if (o.status !== 'done') o.order_photos.forEach(function (p) { if (onMySheet(p)) n += p.qty; }); });
     return n;
   }
   function tally(rows) { return rows.reduce(function (n, r) { return n + r.photo.qty; }, 0); }
   /* Magnets sitting on a sheet that another device is printing right now. */
   function heldCount() {
     var n = 0;
-    state.orders.forEach(function (o) { if (o.status !== 'done') o.order_photos.forEach(function (p) { if (heldElsewhere(p)) n += p.qty; }); });
+    allOrders().forEach(function (o) { if (o.status !== 'done') o.order_photos.forEach(function (p) { if (heldElsewhere(p)) n += p.qty; }); });
     return n;
   }
   /* The oldest waiting magnets that fill whole sheets with no empty squares. Photos are never split:
@@ -1250,15 +1342,16 @@
     for (var k = 0; k < rows.length; k++) {
       var pic = await photoPic(rows[k].photo.path), c = document.createElement('canvas');
       c.width = c.height = Math.round(T.photo * 300);
-      drawFramed(c, pic, framing(rows[k].photo));
+      drawFramed(c, pic, framing(rows[k].photo), false, rowOverlay(rows[k]));
       images[rows[k].photo.id] = c.toDataURL('image/jpeg', 0.92);
     }
     var stamp = new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    var other = state.partner && rows.some(function (r) { return r.ev && r.ev.id === state.partner.event.id; }) ? state.partner.event : null;
     return Sheet.buildPdf(T, slots, {
       image: function (r) { return images[r.photo.id]; },
       key: function (r) { return r.photo.id; },
-      label: function (r) { return '#' + r.order.order_no + ' ' + r.order.guest_name; }
-    }, state.event.name + '  |  ' + stamp);
+      label: function (r) { return (other && r.ev && r.ev.id === other.id ? shortName(other) + ' ' : '') + '#' + r.order.order_no + ' ' + r.order.guest_name; }
+    }, state.event.name + (other ? ' + ' + other.name : '') + '  |  ' + stamp);
   }
   var HINT_BEFORE = 'Opening or printing the PDF marks these magnets as printed, so they will not print twice.';
   var HINT_AFTER = 'Marked as printed. In the PDF tab tap Share, then Print, at 100% (Actual size). If the print fails, open the PDF again here, or use the buttons on the order.';
@@ -1383,8 +1476,11 @@
     }
     $('ready-mark').hidden = true;
     /* count the paper for the end-of-night summary */
-    sb.from('print_log').insert({ event_id: state.event.id, sheets: pend.sheets || 0, magnets: pend.magnets || 0, device: DEVICE })
-      .then(function () { loadPrintLog(); }, function () {});
+    var otherId = state.partner ? state.partner.event.id : null, theirs = 0;
+    pend.rows.forEach(function (r) { if (otherId && r.ev && r.ev.id === otherId) theirs += r.photo.qty; });
+    var logs = [{ event_id: state.event.id, sheets: pend.sheets || 0, magnets: (pend.magnets || 0) - theirs, device: DEVICE }];
+    if (theirs) logs.push({ event_id: otherId, sheets: 0, magnets: theirs, device: DEVICE });
+    sb.from('print_log').insert(logs).then(function () { loadPrintLog(); }, function () {});
     var finished = [];
     pend.rows.forEach(function (r) {
       var o = r.order;

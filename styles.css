@@ -208,6 +208,8 @@ ul.plain li { display: flex; align-items: center; justify-content: space-between
 .seg button { border: 0; background: var(--paper); padding: 8px 16px; font-family: var(--display); font-weight: 600; cursor: pointer; }
 .seg button + button { border-left: 2.5px solid var(--ink); }
 .seg button[aria-pressed=true] { background: var(--sun); }
+.printwith { display: flex; flex-direction: column; gap: 4px; font-weight: 700; }
+.printwith select { font: inherit; font-weight: 400; padding: 8px; border-radius: 12px; border: 2px solid var(--ink); background: #fff; }
 .addto { background: var(--sun-soft); border-style: dashed; }
 .addto p { margin: 0 0 8px; }
 .tipbox { display: flex; flex-direction: column; gap: 8px; align-items: stretch; background: var(--sun-soft); border: 2px dashed var(--ink); border-radius: 18px; padding: 12px 14px; }
