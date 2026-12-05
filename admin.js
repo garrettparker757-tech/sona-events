@@ -1053,17 +1053,57 @@
   }
 
   /* ---------- fix how a guest framed a photo ---------- */
-  var fixEditor = C.attachEditor($('fix-canvas'), function () { return state.fixing ? state.fixing.item : null; }, function () { fixButtons(); }, function () { return state.overlay; });
+  var fixEditor = C.attachEditor($('fix-canvas'), function () { return state.fixing ? state.fixing.item : null; }, function () { fixButtons(); }, function () { return state.overlay; }, function () { return state.fixTarget; });
+  state.fixTarget = 'photo';
+  /* the overlay on this one photo: move it, resize it, or take it off */
+  function fixOv() {
+    var it = state.fixing && state.fixing.item, on = !!state.overlay;
+    var off = !!(it && it.ovOff), ovMode = on && !off && state.fixTarget === 'overlay';
+    $('fix-move').hidden = !on || off;
+    $('fix-move-photo').setAttribute('aria-pressed', String(!ovMode));
+    $('fix-move-ov').setAttribute('aria-pressed', String(ovMode));
+    $('fix-ov-off').hidden = !on;
+    $('fix-ov-off').textContent = off ? 'Add the overlay back' : 'Remove the overlay from this photo';
+    $('fix-ov-off').className = 'btn small' + (off ? ' primary' : '');
+    $('fix-ov-tools').hidden = !ovMode;
+    if (!it || !on) return;
+    var s = it.os != null && isFinite(it.os) ? it.os : state.overlay.scale;
+    $('fix-ov-size').value = s;
+    $('fix-ov-smaller').disabled = s <= 0.101; $('fix-ov-bigger').disabled = s >= 1.999;
+    $('fix-ov-reset').disabled = it.os == null;
+  }
+  function fixOvSize(s) {
+    var it = state.fixing && state.fixing.item; if (!it || !state.overlay) return;
+    C.ownOverlay(it, state.overlay); it.os = C.clamp(s, 0.1, 2);
+    fixEditor.draw(); fixButtons();
+  }
+  function fixTarget(t) { state.fixTarget = t === 'overlay' && state.overlay ? 'overlay' : 'photo'; fixEditor.draw(); fixButtons(); }
+  $('fix-move-photo').addEventListener('click', function () { fixTarget('photo'); });
+  $('fix-move-ov').addEventListener('click', function () { fixTarget('overlay'); });
+  $('fix-ov-off').addEventListener('click', function () {
+    var it = state.fixing && state.fixing.item; if (!it) return;
+    it.ovOff = !it.ovOff; if (it.ovOff) state.fixTarget = 'photo';
+    fixEditor.draw(); fixButtons();
+  });
+  $('fix-ov-size').addEventListener('input', function () { fixOvSize(parseFloat(this.value) || 1); });
+  $('fix-ov-bigger').addEventListener('click', function () { var it = state.fixing && state.fixing.item; if (it) fixOvSize((it.os != null ? it.os : state.overlay.scale) * 1.15); });
+  $('fix-ov-smaller').addEventListener('click', function () { var it = state.fixing && state.fixing.item; if (it) fixOvSize((it.os != null ? it.os : state.overlay.scale) / 1.15); });
+  $('fix-ov-reset').addEventListener('click', function () {
+    var it = state.fixing && state.fixing.item; if (!it) return;
+    it.os = null; it.ox = null; it.oy = null; fixEditor.draw(); fixButtons();
+  });
   function fixButtons() {
     var it = state.fixing && state.fixing.item; if (!it) return;
+    fixOv();
     var z = C.getZoom(it), max = C.zoomMax(it);
     $('fix-out').disabled = z <= 1.001; $('fix-in').disabled = z >= max - 0.001;
     $('fix-zoom').max = max; $('fix-zoom').value = z;
     $('fix-fill').setAttribute('aria-pressed', String(!it.fit));
     $('fix-fit').setAttribute('aria-pressed', String(!!it.fit));
     /* a fitted photo zooms too, as far as the point where its white bars are gone */
-    $('fix-tools').hidden = !!it.fit && C.fitMax(it) < 1.03;
-    $('fix-legend').textContent = !it.fit ? 'Drag to move. This is the front of the magnet, exactly as it will look.'
+    $('fix-tools').hidden = state.fixTarget === 'overlay' && !it.ovOff && !!state.overlay || (!!it.fit && C.fitMax(it) < 1.03);
+    $('fix-legend').textContent = state.fixTarget === 'overlay' && state.overlay && !it.ovOff ? 'Drag the overlay to move it. It snaps to the centre lines. Use the slider to resize it.'
+      : !it.fit ? 'Drag to move. This is the front of the magnet, exactly as it will look.'
       : z <= 1.005 ? 'The whole photo sits on the front of the magnet with white filling the rest. Nothing is cut off. Zoom in a little to shrink the white.'
       : 'Zoomed in: the white is smaller and a little is trimmed off the ends. Drag to choose which part shows.';
   }
@@ -1088,6 +1128,7 @@
       var pic = await photoPic(photo.path), f = framing(photo);
       state.fixing = { order: order, photo: photo, item: { img: pic.img, iw: pic.iw, ih: pic.ih, zoom: f.zoom, cx: f.cx, cy: f.cy, fit: f.fit, fz: f.fz, fx: f.fx, fy: f.fy, os: f.os, ox: f.ox, oy: f.oy, ovOff: f.ovOff } };
       C.normalize(state.fixing.item); C.normalizeFit(state.fixing.item);
+      state.fixTarget = 'photo';
       $('fix').hidden = false;
       fixEditor.draw(); fixButtons();
     } catch (err) { note('queue-msg', 'That photo could not be opened. Check the connection and try again.', 'bad'); }
@@ -1119,7 +1160,14 @@
     var fx = state.fixing; if (!fx || fx.saving) return;
     var it = fx.item; fx.saving = true;
     $('fix-save').disabled = true; $('fix-next').disabled = true; note('fix-msg', 'Saving.');
-    var r = await sb.from('order_photos').update({ crop_zoom: it.zoom, crop_x: it.cx, crop_y: it.cy, crop_fit: !!it.fit, fit_zoom: it.fz || 1, fit_x: it.fx == null ? 0.5 : it.fx, fit_y: it.fy == null ? 0.5 : it.fy }).eq('id', fx.photo.id);
+    var row = { crop_zoom: it.zoom, crop_x: it.cx, crop_y: it.cy, crop_fit: !!it.fit, fit_zoom: it.fz || 1, fit_x: it.fx == null ? 0.5 : it.fx, fit_y: it.fy == null ? 0.5 : it.fy };
+    if (state.overlay) {
+      row.ov_off = !!it.ovOff;
+      row.ov_scale = it.os == null ? null : Math.round(it.os * 10000) / 10000;
+      row.ov_x = it.os == null || it.ox == null ? null : Math.round(it.ox * 10000) / 10000;
+      row.ov_y = it.os == null || it.oy == null ? null : Math.round(it.oy * 10000) / 10000;
+    }
+    var r = await sb.from('order_photos').update(row).eq('id', fx.photo.id);
     fx.saving = false; $('fix-save').disabled = false; $('fix-next').disabled = false;
     if (lostSession(r.error)) { closeFix(); return; }
     if (r.error) { note('fix-msg', 'That did not save, so it is still open here. Check the connection and press save again.', 'bad'); return; }
@@ -1163,6 +1211,7 @@
     if (!ovSample) ovSample = samplePhoto();
     g.clearRect(0, 0, n, n);
     C.drawFront(g, ovSample, ov, n);
+    C.drawGuides(g, n, ov.cx, ov.cy);
   }
   function renderOverlay() {
     var has = !!ov;
@@ -1240,11 +1289,14 @@
     var cv = $('ov-canvas'), last = null;
     function face() { return cv.getBoundingClientRect().width; }   /* the preview is the front of the magnet */
     function nudge(dx, dy) { ov.cx = C.clamp(ov.cx + dx, -0.5, 1.5); ov.cy = C.clamp(ov.cy + dy, -0.5, 1.5); ovTouched(); }
-    cv.addEventListener('pointerdown', function (e) { try { cv.setPointerCapture(e.pointerId); } catch (err) {} last = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+    cv.addEventListener('pointerdown', function (e) { try { cv.setPointerCapture(e.pointerId); } catch (err) {} last = { id: e.pointerId, x: e.clientX, y: e.clientY, rx: ov ? ov.cx : 0.5, ry: ov ? ov.cy : 0.5 }; });
     cv.addEventListener('pointermove', function (e) {
       if (!last || last.id !== e.pointerId || !ov) return;
       var F = face(); if (!F) return;
-      nudge((e.clientX - last.x) / F, (e.clientY - last.y) / F);
+      /* follow the finger, snapping to the centre lines when close */
+      last.rx = C.clamp(last.rx + (e.clientX - last.x) / F, -0.5, 1.5);
+      last.ry = C.clamp(last.ry + (e.clientY - last.y) / F, -0.5, 1.5);
+      ov.cx = C.snapCentre(last.rx); ov.cy = C.snapCentre(last.ry); ovTouched();
       last.x = e.clientX; last.y = e.clientY;
     });
     function end(e) { if (last && last.id === e.pointerId) last = null; }

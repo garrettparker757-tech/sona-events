@@ -193,15 +193,34 @@
   }
 
   /* Wires a canvas so one finger drags, two fingers pinch, arrow keys nudge. */
+  /* The overlay snaps to the centre of the magnet when it comes close, so a logo can sit exactly in the middle. */
+  var SNAP = 0.03;
+  function snapCentre(v) { return Math.abs(v - 0.5) < SNAP ? 0.5 : v; }
+  /* Centre lines over the front of the magnet (on screen only, never printed). A line turns solid
+     and coloured when the overlay sits exactly on it. */
+  function drawGuides(g, n, cx, cy) {
+    var on = '#E8457A', w = Math.max(2, n / 240);
+    g.save();
+    [[cx === 0.5, true], [cy === 0.5, false]].forEach(function (k) {
+      var hit = k[0], vertical = k[1];
+      g.beginPath();
+      if (vertical) { g.moveTo(n / 2, 0); g.lineTo(n / 2, n); } else { g.moveTo(0, n / 2); g.lineTo(n, n / 2); }
+      g.setLineDash(hit ? [] : [n / 40, n / 60]);
+      g.lineWidth = w * 2.2; g.strokeStyle = 'rgba(255,255,255,0.85)'; g.stroke();
+      g.lineWidth = w; g.strokeStyle = hit ? on : 'rgba(27,31,59,0.75)'; g.stroke();
+    });
+    g.restore();
+  }
   /* getTarget (optional) returns 'overlay' when the finger should move the overlay instead of the photo. */
   function attachEditor(canvas, getItem, onChange, getOverlay, getTarget) {
     function overlayMode() { var it = getItem(); return !!(getTarget && getTarget() === 'overlay' && getOverlay && getOverlay() && it && !it.ovOff); }
-    var pts = new Map(), lastDist = 0;
+    var pts = new Map(), lastDist = 0, raw = null;
     function draw() {
       var it = getItem(); if (!it) return;
       var g = canvas.getContext('2d'), n = canvas.width;
       g.clearRect(0, 0, n, n);
       drawFront(g, it, getOverlay ? getOverlay() : null, n);
+      if (overlayMode()) { var o = overlayFor(getOverlay(), it); drawGuides(g, n, o.cx, o.cy); }
     }
     /* a fitted photo: slide it by a share of its own drawn size, measured on screen */
     function fitMoveBy(it, dxScreen, dyScreen) {
@@ -220,7 +239,7 @@
     canvas.addEventListener('pointerdown', function (e) {
       try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      lastDist = 0;
+      lastDist = 0; raw = null;
     });
     canvas.addEventListener('pointermove', function (e) {
       if (!pts.has(e.pointerId)) return;
@@ -231,9 +250,13 @@
         ownOverlay(it, getOverlay());
         var W = canvas.getBoundingClientRect().width || 1;   /* the canvas is the front of the magnet */
         if (pts.size === 1) {
-          it.ox = clamp(it.ox + (cur.x - prev.x) / W, -0.5, 1.5);
-          it.oy = clamp(it.oy + (cur.y - prev.y) / W, -0.5, 1.5);
+          /* follow the finger exactly, and show the snapped place, so it can be pulled off the centre again */
+          if (!raw) raw = { x: it.ox, y: it.oy };
+          raw.x = clamp(raw.x + (cur.x - prev.x) / W, -0.5, 1.5);
+          raw.y = clamp(raw.y + (cur.y - prev.y) / W, -0.5, 1.5);
+          it.ox = snapCentre(raw.x); it.oy = snapCentre(raw.y);
         } else if (pts.size === 2) {
+          raw = null;
           var pair = Array.from(pts.values());
           var gap = Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y);
           if (lastDist > 0 && gap > 0) it.os = clamp(it.os * gap / lastDist, 0.1, 2);
@@ -253,7 +276,7 @@
       }
       draw(); onChange(it);
     });
-    function end(e) { pts.delete(e.pointerId); lastDist = 0; }
+    function end(e) { pts.delete(e.pointerId); lastDist = 0; raw = null; }
     canvas.addEventListener('pointerup', end);
     canvas.addEventListener('pointercancel', end);
     canvas.addEventListener('keydown', function (e) {
@@ -325,5 +348,5 @@
     });
   }
 
-  window.SonaCommon = { signPdf: signPdf, fitMax: fitMax, normalizeFit: normalizeFit, zoomMax: zoomMax, getZoom: getZoom, setZoom: setZoom, drawFront: drawFront, overlayRect: overlayRect, drawOverlay: drawOverlay, overlayFor: overlayFor, ownOverlay: ownOverlay, loadOverlayImage: loadOverlayImage, overlayUrl: overlayUrl, clamp: clamp, cropRect: cropRect, normalize: normalize, drawCrop: drawCrop, loadPhoto: loadPhoto, priceFor: priceFor, money: money, nearestPacks: nearestPacks, packs: packs, packSizes: packSizes, oneMore: oneMore, uuid: uuid, attachEditor: attachEditor };
+  window.SonaCommon = { signPdf: signPdf, fitMax: fitMax, normalizeFit: normalizeFit, zoomMax: zoomMax, getZoom: getZoom, setZoom: setZoom, drawFront: drawFront, overlayRect: overlayRect, drawOverlay: drawOverlay, overlayFor: overlayFor, ownOverlay: ownOverlay, snapCentre: snapCentre, drawGuides: drawGuides, loadOverlayImage: loadOverlayImage, overlayUrl: overlayUrl, clamp: clamp, cropRect: cropRect, normalize: normalize, drawCrop: drawCrop, loadPhoto: loadPhoto, priceFor: priceFor, money: money, nearestPacks: nearestPacks, packs: packs, packSizes: packSizes, oneMore: oneMore, uuid: uuid, attachEditor: attachEditor };
 })();

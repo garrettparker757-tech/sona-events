@@ -520,7 +520,11 @@
     C.setZoom(it, Math.round((C.getZoom(it) + dir * step) * 100) / 100);
     editor.draw(); syncZoom(); saveDraft();
   }
+  /* what the photo looked like when the editor opened, so Go back can put it back exactly */
+  var EDIT_KEYS = ['zoom', 'cx', 'cy', 'fit', 'fz', 'fx', 'fy', 'os', 'ox', 'oy', 'ovOff'];
   function openEditor(it) {
+    state.editBefore = {};
+    EDIT_KEYS.forEach(function (k) { state.editBefore[k] = it[k]; });
     state.editing = it; state.editTarget = 'photo';
     $('editor').hidden = false;
     editor.draw(); syncMode(); syncZoom(); syncOv();
@@ -541,6 +545,11 @@
   $('zoom-in').addEventListener('click', function () { zoomBy(1); });
   $('zoom-out').addEventListener('click', function () { zoomBy(-1); });
   $('editor-done').addEventListener('click', closeEditor);
+  $('editor-back').addEventListener('click', function () {
+    var it = state.editing, before = state.editBefore;
+    if (it && before) { EDIT_KEYS.forEach(function (k) { it[k] = before[k]; }); it.rev = (it.rev || 0) + 1; saveDraft(); }
+    closeEditor();
+  });
   $('editor').addEventListener('click', function (e) { if (e.target === this) closeEditor(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && state.editing) closeEditor(); });
 
