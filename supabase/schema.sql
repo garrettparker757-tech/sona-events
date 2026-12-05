@@ -48,3 +48,6 @@
 --   for the whole order. Clears the payment page so a new one is made for the new total; the old Square
 --   order id is kept in replaced_square_orders so a payment on it is still matched (the square function
 --   also cancels the old payment page).
+
+-- Free events (migration free_events): events.free. A trigger keeps show_prices and pay_online off when free;
+-- get_event returns free, and prices/payment as off for a free event. The guest page says the magnets are free.

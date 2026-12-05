@@ -302,19 +302,30 @@
     /* the home screen app opens new tabs in a separate browser that is not signed in, so stay in the app */
     if (asApp()) $('own-order').removeAttribute('target'); else $('own-order').setAttribute('target', '_blank');
     /* the "How it works" sign matches how this event takes payment */
-    $('sign-how').href = '/sign.html?sign=how' + (ev.pay_online && ev.show_prices !== false ? '' : '&pay=table');
+    $('sign-how').href = '/sign.html?sign=how' + (ev.free ? '&pay=free' : ev.pay_online && ev.show_prices !== false ? '' : '&pay=table');
     $('set-name').value = ev.name; $('set-max').value = ev.max_magnets;
     $('set-welcome').value = ev.welcome || ''; $('set-contact').checked = !!ev.ask_contact;
+    $('set-free').checked = !!ev.free;
     $('set-prices').checked = ev.show_prices !== false;
     $('set-online').checked = !!ev.pay_online;
-    $('set-online').disabled = ev.show_prices === false;
-    $('set-online-note').textContent = ev.show_prices === false ? 'Online payment needs prices shown to guests.' : squareLine();
     $('set-tips').checked = ev.tips !== false;
-    $('set-tips').disabled = !ev.pay_online || ev.show_prices === false;
+    payControls();
     var special = kindOf(ev) === 'private';
     Array.prototype.forEach.call(document.querySelectorAll('#view-event .market-only'), function (b) { b.hidden = special; });
     $('st-unpaid').parentNode.hidden = !priced(); $('st-collected').parentNode.hidden = !priced();
   }
+  /* the payment boxes follow the Free and prices boxes as they are ticked, before saving */
+  function payControls() {
+    var free = $('set-free').checked, prices = !free && $('set-prices').checked;
+    if (free) { $('set-prices').checked = false; $('set-online').checked = false; }
+    $('set-prices').disabled = free;
+    $('set-online').disabled = !prices;
+    $('set-tips').disabled = !prices || !$('set-online').checked;
+    $('set-online-note').textContent = free ? 'Free event: guests see that the magnets are free, and nobody is asked to pay.'
+      : !prices ? 'Online payment needs prices shown to guests.' : squareLine();
+  }
+  $('set-free').addEventListener('change', function () { if (!this.checked) $('set-prices').checked = true; });
+  ['set-free', 'set-prices', 'set-online'].forEach(function (id) { $(id).addEventListener('change', payControls); });
   function renderStatus() {
     var ev = state.event;
     $('status-chip').textContent = cap(ev.status); $('status-chip').className = 'chip ' + ev.status;
@@ -394,7 +405,9 @@
     if (!name) { note('settings-msg', 'The event needs a name.', 'bad'); return; }
     if (!(max >= 1 && max <= 100)) { note('settings-msg', 'Magnets per order must be between 1 and 100.', 'bad'); return; }
     var btn = $('settings-btn'); btn.disabled = true;
-    var res = await sb.from('events').update({ name: name, max_magnets: max, welcome: $('set-welcome').value.trim(), ask_contact: $('set-contact').checked, show_prices: $('set-prices').checked, pay_online: $('set-online').checked, tips: $('set-tips').checked }).eq('id', ev.id).select().single();
+    var free = $('set-free').checked;
+    var res = await sb.from('events').update({ name: name, max_magnets: max, welcome: $('set-welcome').value.trim(), ask_contact: $('set-contact').checked, free: free,
+      show_prices: free ? false : $('set-prices').checked, pay_online: free ? false : $('set-online').checked, tips: $('set-tips').checked }).eq('id', ev.id).select().single();
     btn.disabled = false;
     if (lostSession(res.error)) return;
     if (res.error) { note('settings-msg', 'The settings did not save. Try again.', 'bad'); return; }

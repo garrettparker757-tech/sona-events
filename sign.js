@@ -33,7 +33,10 @@
   } else {
     document.title = 'How it works sign';
     /* events that take payment online: guests pay on their phone, not at the table */
-    if (q.get('pay') !== 'table') {
+    if (q.get('pay') === 'free') {
+      $('how-pay').textContent = 'Pick them up, free';
+      $('how-pay-sub').textContent = 'No payment needed. Tell us your name or order number.';
+    } else if (q.get('pay') !== 'table') {
       $('how-pay').textContent = 'Pay on your phone';
       $('how-pay-sub').textContent = 'Apple Pay, Google Pay or card. No waiting in line.';
     }

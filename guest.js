@@ -15,7 +15,8 @@
 
   var state = { event: null, items: [], editing: null, nextId: 1, orderId: null, sending: false, busy: false, overlay: null, addTo: null };
   /* Private events can hide prices: the host pays, not the guest. */
-  function priceOf(n) { return state.event && state.event.show_prices === false ? null : C.priceFor(n); }
+  function priceOf(n) { return state.event && (state.event.show_prices === false || state.event.free) ? null : C.priceFor(n); }
+  function isFree() { return !!(state.event && state.event.free && !STAFF); }
   var sb = null;
   var VIEWS = ['view-loading', 'view-closed', 'view-photos', 'view-name', 'view-check', 'view-done'];
 
@@ -66,7 +67,7 @@
   }
   /* coming back with the browser's Back button from Square: start fresh so the page is not stuck */
   window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
-  function payOnline() { return !!(state.event && state.event.pay_online && state.event.show_prices !== false); }
+  function payOnline() { return !!(state.event && state.event.pay_online && state.event.show_prices !== false && !state.event.free); }
   /* asks our server to make a Square checkout page for the order (or check whether it is paid) */
   async function squareCall(action, orderId, tip) {
     var body = { action: action, order_id: orderId };
@@ -371,8 +372,8 @@
       : 'Each photo becomes one square magnet. You can choose up to ' + max + '. Tap the yellow button to pick photos from your phone.';
     var cost = priceOf(n);
     $('counter').textContent = a ? plural(n, 'magnet') + ' in your order' : plural(n, 'magnet');
-    $('tally-price').textContent = cost != null ? C.money(cost) : '';
-    $('price-list').textContent = state.event.show_prices === false ? '' : C.packs(max).map(function (t) { return t.qty + ' for ' + C.money(t.price); }).join('  \u00b7  ');
+    $('tally-price').textContent = cost != null ? C.money(cost) : isFree() ? 'Free' : '';
+    $('price-list').textContent = isFree() ? 'Free! These magnets are on us.' : state.event.show_prices === false ? '' : C.packs(max).map(function (t) { return t.qty + ' for ' + C.money(t.price); }).join('  \u00b7  ');
     var priced = state.event.show_prices !== false;
     var hint = priced ? packHint(n, max) : '', more = hint || !priced ? null : C.oneMore(n, max);
     if (more) hint = 'Add 1 more magnet for only ' + C.money(more.extra) + ' more. ' + more.qty + ' magnets are ' + C.money(more.price) + '.';
@@ -501,7 +502,7 @@
     if (state.addTo) { $('guest-name').value = state.addTo.name; goCheck(); return; }
     var n = inOrder(), cost = priceOf(n);
     $('name-count').textContent = 'Your order: ' + plural(n, 'magnet');
-    $('name-total').textContent = cost != null ? C.money(cost) : '';
+    $('name-total').textContent = cost != null ? C.money(cost) : isFree() ? 'Free' : '';
     show('view-name', 'guest-name');
   }
 
@@ -542,10 +543,10 @@
     $('summary').textContent = state.addTo
       ? plural(total(), 'new magnet') + ' added to order ' + state.addTo.no + ', so ' + plural(n, 'magnet') + ' in all for ' + name
       : plural(n, 'magnet') + ' for ' + name;
-    $('check-total').textContent = cost != null ? 'Total ' + C.money(cost) : '';
-    $('check-pay').hidden = cost == null;
+    $('check-total').textContent = cost != null ? 'Total ' + C.money(cost) : isFree() ? 'Free' : '';
+    $('check-pay').hidden = cost == null && !isFree();
     var online = payOnline() && cost != null;
-    $('check-pay').textContent = online ? 'You pay on the next screen.' : 'You pay at the table.';
+    $('check-pay').textContent = isFree() ? 'No payment needed.' : online ? 'You pay on the next screen.' : 'You pay at the table.';
     $('pay-methods').hidden = !online;
     /* a single magnet gets a simple $1 / $2 / $3 tip choice here; bigger orders see Square's own tip choice */
     var pickTip = online && !STAFF && state.event.tips && n === 1;
@@ -664,9 +665,9 @@
       $('done-hello').textContent = adding ? 'Added to your order, ' + name + '!' : 'You are all set, ' + name + '!';
       $('done-no').textContent = orderNo;
       var cost = priceOf(count);
-      $('done-total').textContent = cost != null ? C.money(cost) : '';
-      $('done-totalbox').hidden = cost == null;
-      $('done-pay').textContent = 'Please pay at the table.';
+      $('done-total').textContent = cost != null ? C.money(cost) : 'Free';
+      $('done-totalbox').hidden = cost == null && !isFree();
+      $('done-pay').textContent = isFree() ? 'No payment needed. Enjoy!' : 'Please pay at the table.';
       $('pay-again').hidden = true;
       $('done-text').textContent = (adding ? 'Order ' + orderNo + ' now has ' + plural(count, 'magnet') + '. ' : '') + doneText(count);
       var online = payOnline() && cost != null;
