@@ -855,6 +855,8 @@
         photoPic(p.path).then(function (pic) { drawFramed(cv, pic, framing(p), true); }).catch(function () { t.title = 'Photo could not load'; });
         t.appendChild(cv);
         if (p.qty > 1) t.appendChild(el('span', null, 'x' + p.qty));
+        /* the guest took the overlay off this one: say so, so nobody thinks it is missing by mistake */
+        if (p.ov_off && state.event && state.event.overlay_path) { t.appendChild(el('span', 'nooverlay', 'No overlay')); t.title = 'The guest removed the overlay from this photo. Tap to fix the framing.'; }
         t.addEventListener('click', function () { openFix(o, p); });
         thumbs.appendChild(t);
       });

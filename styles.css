@@ -229,6 +229,8 @@ ul.plain li { display: flex; align-items: center; justify-content: space-between
 .thumb img, .thumb canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
 button.thumb { padding: 0; cursor: pointer; }
 button.thumb:hover { box-shadow: 0 0 0 3px var(--pink); }
+.thumb span.nooverlay { left: 2px; right: auto; top: 2px; bottom: auto; background: var(--sun); color: var(--ink); }
+.nooverlay-note { margin: 0; font-weight: 700; font-size: 0.92rem; }
 .thumb span { position: absolute; right: 2px; bottom: 2px; background: var(--ink); color: #fff; font-size: 0.72rem; font-weight: 800; border-radius: 999px; padding: 0 6px; }
 .thumb.printed { opacity: 0.55; }
 .ready { background: var(--sun-soft); position: fixed; left: 12px; right: 12px; bottom: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 8; max-width: 560px; margin: 0 auto; box-shadow: 0 6px 0 var(--ink), 0 14px 40px rgba(27, 31, 59, 0.35); max-height: 80vh; overflow-y: auto; }

@@ -581,7 +581,7 @@
       g.imageSmoothingQuality = 'high';
       /* show only the front of the magnet, the same as every other picture on screen */
       C.drawCrop(g, it, (px - full) / 2, (px - full) / 2, full);
-      C.drawOverlay(g, state.overlay, (px - full) / 2, (px - full) / 2, full);
+      C.drawOverlay(g, C.overlayFor(state.overlay, it), (px - full) / 2, (px - full) / 2, full);   /* moved, resized or removed on this photo */
       /* tapping the picture adjusts it, the same as the Adjust button under it */
       var pic = el('button', 'proofpic'); pic.type = 'button';
       pic.setAttribute('aria-label', 'Adjust magnet ' + (idx + 1));
@@ -589,6 +589,7 @@
       pic.addEventListener('click', function () { state.returnToCheck = true; openEditor(it); });
       li.appendChild(pic);
       li.appendChild(el('p', null, it.qty === 1 ? '1 magnet' : it.qty + ' magnets of this photo'));
+      if (state.overlay && it.ovOff) li.appendChild(el('p', 'nooverlay-note', 'No overlay on this magnet. Tap the picture to add it back.'));
       var fix = el('button', 'btn small', 'Adjust'); fix.type = 'button';
       fix.addEventListener('click', function () { state.returnToCheck = true; openEditor(it); });
       li.appendChild(fix);
