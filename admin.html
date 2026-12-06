@@ -211,7 +211,7 @@
     </section>
 
     <div class="stack">
-      <section class="card">
+      <section class="card" id="print-card">
         <div class="row between">
           <h2>Print</h2>
           <ul class="stats" aria-live="polite">
@@ -269,12 +269,17 @@
           <h2>Orders</h2>
           <div class="row">
             <button class="btn small" type="button" id="sound-toggle" aria-pressed="false">Sound for new orders: off</button>
+            <button class="btn small" type="button" id="awake-toggle" aria-pressed="true" hidden>Keep screen on: on</button>
             <p class="note" id="queue-msg" role="status"></p>
           </div>
         </div>
         <div class="card soft newbar" id="new-bar" hidden>
           <p id="new-text" role="status"></p>
           <button class="btn small" type="button" id="new-ok">Got it</button>
+        </div>
+        <div class="card soft latebar" id="late-bar" hidden role="alert">
+          <p id="late-text"></p>
+          <button class="btn small" type="button" id="late-ok">On it</button>
         </div>
         <div class="row between">
           <div class="seg small" role="group" aria-label="Which orders to show">

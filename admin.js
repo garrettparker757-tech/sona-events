@@ -452,10 +452,101 @@
     });
   }
   window.SonaCashSound = playCash;   /* for testing */
+  /* A reminder that sounds nothing like the cha-ching: three quick rising bell rings, played twice. */
+  function playReminder(ctx, t) {
+    var out = ctx.createGain(); out.gain.value = 1.2;
+    var comp = ctx.createDynamicsCompressor ? ctx.createDynamicsCompressor() : null;
+    if (comp) { comp.threshold.value = -14; comp.ratio.value = 8; comp.attack.value = 0.002; comp.release.value = 0.2; out.connect(comp); comp.connect(ctx.destination); }
+    else out.connect(ctx.destination);
+    [0, 0.62].forEach(function (rep) {
+      [[0, 987.8], [0.14, 1318.5], [0.28, 1760]].forEach(function (n) {
+        [[1, 0.45, 0.42], [2.76, 0.16, 0.25], [5.4, 0.06, 0.15]].forEach(function (p) {
+          var o = ctx.createOscillator(), g = ctx.createGain(), at = t + rep + n[0];
+          o.type = 'sine'; o.frequency.value = n[1] * p[0];
+          g.gain.setValueAtTime(0.0001, at);
+          g.gain.exponentialRampToValueAtTime(p[1], at + 0.006);
+          g.gain.exponentialRampToValueAtTime(0.0001, at + p[2]);
+          o.connect(g); g.connect(out); o.start(at); o.stop(at + p[2] + 0.05);
+        });
+      });
+    });
+  }
+  window.SonaReminderSound = playReminder;   /* for testing */
+  function buzz(pattern) { try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (err) {} }   /* Android only; iPhones do not let web pages vibrate */
   function beep() {
-    if (!state.sound || !state.audio) return;
+    if (!state.sound) return;
+    buzz([200, 100, 200]);
+    if (!state.audio) return;
     try { playCash(state.audio, state.audio.currentTime + 0.02); } catch (err) {}
   }
+
+  /* ---------- keep the screen on, so the phone does not lock and go quiet ---------- */
+  var wake = { on: true, lock: null };
+  try { wake.on = localStorage.getItem('sona-awake') !== '0'; } catch (err) {}
+  function renderAwake() {
+    var b = $('awake-toggle');
+    b.hidden = !('wakeLock' in navigator);
+    b.textContent = 'Keep screen on: ' + (wake.on ? 'on' : 'off');
+    b.setAttribute('aria-pressed', String(wake.on));
+  }
+  async function keepAwake() {
+    if (!wake.on || wake.lock || !('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+    try {
+      var lock = await navigator.wakeLock.request('screen');
+      wake.lock = lock;
+      lock.addEventListener('release', function () { if (wake.lock === lock) wake.lock = null; });
+    } catch (err) { wake.lock = null; }   /* some phones only allow it after a tap: the next tap tries again */
+  }
+  function letSleep() { var l = wake.lock; wake.lock = null; if (l) { try { l.release(); } catch (err) {} } }
+  $('awake-toggle').addEventListener('click', function () {
+    wake.on = !wake.on;
+    try { localStorage.setItem('sona-awake', wake.on ? '1' : '0'); } catch (err) {}
+    if (wake.on) keepAwake(); else letSleep();
+    renderAwake();
+  });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') keepAwake(); });
+  document.addEventListener('click', function () { keepAwake(); });
+  renderAwake();
+
+  /* ---------- reminders: an order waiting 3 minutes or more to be printed ---------- */
+  var REMIND_AFTER = 3 * 60000, REMIND_EVERY = 2 * 60000;
+  state.lastRemind = 0;
+  function waitStart(o) { return o.pay_status === 'paid' && o.paid_at ? Math.max(when(o.paid_at), when(o.created_at)) : when(o.created_at); }
+  function lateOrders() {
+    var now = Date.now(), seen = {}, out = [];
+    if (!state.event) return out;
+    waitingRows().forEach(function (r) {
+      var o = r.order; if (seen[o.id]) return; seen[o.id] = true;
+      var start = waitStart(o);
+      if (start && now - start >= REMIND_AFTER) out.push({ order: o, ev: r.ev, mins: Math.floor((now - start) / 60000) });
+    });
+    return out.sort(function (a, b) { return b.mins - a.mins; });
+  }
+  function checkLate() {
+    var late = lateOrders(), bar = $('late-bar');
+    if (!late.length) { bar.hidden = true; bar.classList.remove('float'); state.lastRemind = 0; return; }
+    var tag = function (x) { return state.partner && x.ev && x.ev.id === state.partner.event.id ? shortName(state.partner.event) + ' ' : ''; };
+    var first = late.slice(0, 3).map(function (x) { return tag(x) + '#' + x.order.order_no + ' ' + x.order.guest_name + ' (' + x.mins + ' min)'; }).join(', ');
+    $('late-text').textContent = (late.length === 1 ? 'Waiting to be printed: ' : late.length + ' orders waiting to be printed: ') + first + (late.length > 3 ? ', and ' + (late.length - 3) + ' more' : '') + '.';
+    bar.hidden = false;
+    if (Date.now() - state.lastRemind >= REMIND_EVERY) {
+      state.lastRemind = Date.now();
+      /* float the reminder over the page so it is seen wherever staff are */
+      bar.classList.add('float');
+      if (state.sound) {
+        buzz([250, 120, 250, 120, 250]);
+        if (state.audio) { try { playReminder(state.audio, state.audio.currentTime + 0.02); } catch (err) {} }
+      }
+    }
+  }
+  /* "On it" quiets the reminder for 2 minutes; the bar stays until the order is printed */
+  $('late-ok').addEventListener('click', function () {
+    state.lastRemind = Date.now();
+    $('late-bar').classList.remove('float');
+    var card = $('print-card');
+    if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  setInterval(function () { try { checkLate(); } catch (err) {} }, 15000);
   function armAudio() {
     try {
       var AC = window.AudioContext || window.webkitAudioContext;
@@ -793,6 +884,7 @@
 
   function renderOrders() {
     try { renderSummary(); } catch (err) {}
+    try { checkLate(); } catch (err) {}
     var rank = { 'new': 0, printed: 1, done: 2 }, per = layout().per;
     var waiting = tally(waitingRows()) + heldCount() + mineCount(), printedCount = 0;
     state.orders.forEach(function (o) { o.order_photos.forEach(function (p) { if (p.printed_at) printedCount += p.qty; }); });
