@@ -787,6 +787,8 @@
   /* An online-pay order is held back from printing until Square says it is paid,
      or until staff choose to print it anyway (they will take payment at the table). */
   function awaitingPay(o) { return o.pay_status === 'pending' && !o.paid_at; }
+  /* on an online-payment event: the guest chose to pay at the table, or the payment page did not open */
+  function atTable(o) { return !o.paid_at && !!(state.event && state.event.pay_online) && (!o.pay_status || o.pay_status === 'table' || o.pay_status === 'failed'); }
   function awaitingCount() {
     var n = 0;
     allOrders().forEach(function (o) { if (o.status !== 'done' && awaitingPay(o)) o.order_photos.forEach(function (p) { if (!p.printed_at) n += p.qty; }); });
@@ -927,7 +929,7 @@
       if (money && cost != null && !o.staff_made) meta.appendChild(el('strong', 'price', C.money(cost)));
       if (o.staff_made) meta.appendChild(el('span', 'chip online', 'Staff order'));
       if (money && !o.staff_made) meta.appendChild(awaitingPay(o) ? el('span', 'chip held', 'Paying online')
-        : el('span', 'chip ' + (o.paid_at ? (o.square_payment_id ? 'paid online' : 'paid') : 'unpaid'), o.paid_at ? (o.square_payment_id ? 'Paid online' : 'Paid') : 'Not paid'));
+        : el('span', 'chip ' + (o.paid_at ? (o.square_payment_id ? 'paid online' : 'paid') : 'unpaid'), o.paid_at ? (o.square_payment_id ? 'Paid online' : 'Paid') : atTable(o) ? 'Pays at the table' : 'Not paid'));
       meta.appendChild(el('span', 'note', plural(count, 'magnet') + ', ' + new Date(when(o.created_at)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
       var label = o.status === 'new' ? (awaitingPay(o) ? 'Held until paid' : 'Waiting to print') : o.status === 'printed' ? 'Printed' : 'Picked up';
       var busyElsewhere = o.status === 'new' && o.order_photos.some(heldElsewhere);
