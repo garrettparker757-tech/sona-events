@@ -335,3 +335,9 @@ body.signpage.embed .signbar { display: none; }
   .seg button { min-height: 44px; }
   label.check { min-height: 40px; }
 }
+
+/* "Paying with cash?" on the checkout: tucked away so paying on the phone stays the main way */
+.cashbox { border: 2px dashed var(--ink-soft); border-radius: 14px; padding: 4px 14px; }
+.cashbox summary { cursor: pointer; font-weight: 800; padding: 10px 0; min-height: 44px; display: flex; align-items: center; }
+.cashbox[open] { padding-bottom: 14px; }
+.cashbox p { margin: 0 0 12px; }

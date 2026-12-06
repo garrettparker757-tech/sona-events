@@ -58,25 +58,8 @@
 -- order_photos.ov_off (migration per_photo_overlay_off): the guest took the overlay off this photo; it prints without it.
 -- events.print_with (migration events_print_with): two events share print sheets; the staff page pairs them both ways.
 
--- Guests paying at the table on an online-payment event (migration guest_pay_at_table):
---   A new order that the guest sends with "Cash or card at the table" never gets a Square page, so
---   pay_status stays empty and it prints like any unpaid order (staff tap Mark paid).
---   pay_at_table(order) -> boolean takes an order that is waiting for its online payment
---   (pay_status 'pending') off it: pay_status 'table', the old Square order is kept in
---   replaced_square_orders so a payment that still arrives on it counts. Used after adding photos
---   to a pending order, and by "Pay at the table instead" after coming back from Square unpaid.
-create or replace function public.pay_at_table(p_order_id uuid) returns boolean language plpgsql security definer set search_path to '' as $$
-declare v public.orders%rowtype;
-begin
-  if p_order_id is null then raise exception 'BAD_ORDER'; end if;
-  select * into v from public.orders where id = p_order_id for update;
-  if not found then raise exception 'BAD_ORDER'; end if;
-  if v.paid_at is not null or coalesce(v.pay_status, '') = 'paid' then return false; end if;
-  update public.orders o set pay_status = 'table', pay_url = null, pay_amount = null, pay_link_id = null,
-    replaced_square_orders = case when o.square_order_id is not null then o.replaced_square_orders || o.square_order_id else o.replaced_square_orders end,
-    square_order_id = null
-  where o.id = p_order_id and o.paid_at is null;
-  return true;
-end; $$;
-revoke all on function public.pay_at_table(uuid) from public;
-grant execute on function public.pay_at_table(uuid) to anon, authenticated;
+-- Pay first: on an event that charges (show_prices and not free), a guest's order is held back from
+-- printing until it is paid: online through Square (pay_status 'pending' until the webhook marks it paid),
+-- or at the table, where staff tap Mark paid (paid_at). This is enforced on the staff page; guests who pay
+-- cash send the order from "Paying with cash?" and it waits the same way. pay_status 'table' is from before
+-- this rule (staff printed an online order unpaid) and stays printable.

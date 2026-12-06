@@ -113,7 +113,11 @@
       <button class="btn primary wide big" type="button" id="submit">Yes, make my magnets</button>
       <p class="paynote" id="pay-methods" hidden>Apple Pay, Google Pay, Cash App Pay or any card, on a secure Square page.</p>
       <p class="paynote" id="tip-note" hidden>You will see an optional tip on the next screen. Tips are never expected, but every one helps our small business.</p>
-      <button class="btn wide" type="button" id="submit-table" hidden>Cash or card at the table</button>
+      <details class="cashbox" id="cash-box" hidden>
+        <summary>Paying with cash?</summary>
+        <p>No problem. Send your order, then pay <strong id="cash-amount"></strong> at the Sona Magnets table. We start making your magnets as soon as you have paid.</p>
+        <button class="btn wide" type="button" id="submit-cash">Send order, pay with cash</button>
+      </details>
       <button class="btn wide" type="button" id="check-back">Add or change photos</button>
       <p class="note" id="check-msg" role="alert"></p>
     </div>
@@ -130,10 +134,13 @@
     </div>
     <div class="stack" id="pay-again" hidden>
       <a class="btn primary wide big" id="pay-link">Pay now</a>
-      <button class="btn wide" type="button" id="pay-table">Pay at the table with cash or card instead</button>
-      <p class="note" id="pay-table-msg" role="status">Or pay at the Sona Magnets table and tell us your order number.</p>
+      <p class="note">Paying with cash instead? Bring it to the Sona Magnets table and tell us your order number. We start your magnets as soon as you have paid.</p>
     </div>
     <p id="done-text"></p>
+    <div class="stack" id="pay-phone-box" hidden>
+      <button class="btn wide" type="button" id="pay-phone">Pay on my phone instead</button>
+      <p class="note" id="pay-phone-msg" role="status"></p>
+    </div>
     <div class="stack" id="print-box" hidden>
       <button class="btn primary wide big" type="button" id="print-now">Print this order now</button>
       <p class="note" id="print-msg" role="status"></p>

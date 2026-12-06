@@ -6,7 +6,7 @@
   var VIEWS = ['view-loading', 'view-login', 'view-denied', 'view-events', 'view-event'];
   var state = {
     events: [], event: null, orders: [], sig: '', timer: null, blobs: new Map(), pending: null, busy: false,
-    known: null, fresh: {}, unseen: 0, filter: 'todo', query: '', sound: false, audio: null, pics: new Map(), fixing: null,
+    known: null, wasHeld: {}, fresh: {}, unseen: 0, filter: 'todo', query: '', sound: false, audio: null, pics: new Map(), fixing: null,
     kind: 'market', overlay: null, loadSeq: 0, channel: null, kick: null
   };
   var sb = null;
@@ -511,7 +511,7 @@
   /* ---------- reminders: an order waiting 3 minutes or more to be printed ---------- */
   var REMIND_AFTER = 3 * 60000, REMIND_EVERY = 2 * 60000;
   state.lastRemind = 0;
-  function waitStart(o) { return o.pay_status === 'paid' && o.paid_at ? Math.max(when(o.paid_at), when(o.created_at)) : when(o.created_at); }
+  function waitStart(o) { return o.paid_at ? Math.max(when(o.paid_at), when(o.created_at)) : when(o.created_at); }
   function lateOrders() {
     var now = Date.now(), seen = {}, out = [];
     if (!state.event) return out;
@@ -573,15 +573,22 @@
   function clearNew() {
     state.unseen = 0; $('new-bar').hidden = true; document.title = TITLE;
   }
-  function announce(newOrders) {
-    state.unseen += newOrders.length;
-    var last = newOrders[newOrders.length - 1];
-    $('new-text').textContent = state.unseen === 1
-      ? 'New order: #' + last.order_no + ' for ' + last.guest_name
-      : state.unseen + ' new orders, latest #' + last.order_no + ' for ' + last.guest_name;
+  /* The cha-ching means money in and something to print: a new order that is ready to print,
+     or an order that has just been paid. A new order still waiting for payment shows quietly. */
+  function announce(newOrders, paidOrders) {
+    paidOrders = paidOrders || [];
+    var items = newOrders.map(function (o) {
+      return { o: o, ready: !awaitingPay(o), text: awaitingPay(o) ? 'New order #' + o.order_no + ' for ' + o.guest_name + ', not paid yet' : 'New order: #' + o.order_no + ' for ' + o.guest_name };
+    }).concat(paidOrders.map(function (o) {
+      return { o: o, ready: true, text: 'Paid: #' + o.order_no + ' for ' + o.guest_name + ', ready to print' };
+    }));
+    if (!items.length) return;
+    state.unseen += items.length;
+    var last = items[items.length - 1];
+    $('new-text').textContent = state.unseen === 1 ? last.text : state.unseen + ' updates. Latest: ' + last.text;
     $('new-bar').hidden = false;
-    document.title = '(' + state.unseen + ') New order | ' + TITLE;
-    beep();
+    document.title = '(' + state.unseen + ') ' + (last.ready ? 'Ready to print' : 'New order') + ' | ' + TITLE;
+    if (items.some(function (x) { return x.ready; })) beep();
   }
   $('new-ok').addEventListener('click', function () { clearNew(); state.fresh = {}; renderOrders(); });
 
@@ -627,10 +634,12 @@
     res.data.forEach(function (o) { o.order_photos.sort(byCreated); });
     if (state.known) {
       var fresh = res.data.filter(function (o) { return !state.known[o.id]; });
-      if (fresh.length) { fresh.forEach(function (o) { state.fresh[o.id] = true; }); announce(fresh); }
+      /* held for payment last time, printable now: it was just paid */
+      var paidNow = res.data.filter(function (o) { return state.known[o.id] && state.wasHeld[o.id] && !awaitingPay(o) && o.status === 'new'; });
+      if (fresh.length || paidNow.length) { fresh.concat(paidNow).forEach(function (o) { state.fresh[o.id] = true; }); announce(fresh, paidNow); }
     }
-    state.known = {};
-    res.data.forEach(function (o) { state.known[o.id] = true; });
+    state.known = {}; state.wasHeld = {};
+    res.data.forEach(function (o) { state.known[o.id] = true; if (awaitingPay(o)) state.wasHeld[o.id] = true; });
     await loadPartner();
     if (seq !== state.loadSeq || !state.event) return;
     var sig = JSON.stringify(res.data) + (state.partner ? JSON.stringify(state.partner.orders) + state.partner.event.name : '');
@@ -784,11 +793,18 @@
     C.drawCrop(g, item, 0, 0, canvas.width);
     C.drawOverlay(g, C.overlayFor(base, item), 0, 0, canvas.width);
   }
-  /* An online-pay order is held back from printing until Square says it is paid,
-     or until staff choose to print it anyway (they will take payment at the table). */
-  function awaitingPay(o) { return o.pay_status === 'pending' && !o.paid_at; }
-  /* on an online-payment event: the guest chose to pay at the table, or the payment page did not open */
-  function atTable(o) { return !o.paid_at && !!(state.event && state.event.pay_online) && (!o.pay_status || o.pay_status === 'table' || o.pay_status === 'failed'); }
+  /* Pay first: on an event that charges, a guest's order is held back from printing until it is paid,
+     online through Square or at the table (staff tap Mark paid). Staff orders never wait.
+     pay_status 'table' is an order staff let through before this rule, so it stays printable;
+     an order that already has printed magnets is made, so holding it again would only get in the way. */
+  function evOf(o) { var p = state.partner; return p && p.orders.indexOf(o) >= 0 ? p.event : state.event; }
+  function charges(ev) { return !!ev && ev.show_prices !== false && !ev.free; }
+  function awaitingPay(o) {
+    if (o.paid_at || o.staff_made || o.status !== 'new') return false;
+    if (o.order_photos.some(function (p) { return p.printed_at; })) return false;
+    if (o.pay_status === 'pending' || o.pay_status === 'failed') return true;
+    return o.pay_status !== 'table' && charges(evOf(o));
+  }
   function awaitingCount() {
     var n = 0;
     allOrders().forEach(function (o) { if (o.status !== 'done' && awaitingPay(o)) o.order_photos.forEach(function (p) { if (!p.printed_at) n += p.qty; }); });
@@ -863,7 +879,7 @@
     $('sheet-held').textContent = [
       mine ? plural(mine, 'magnet') + (mine === 1 ? ' is' : ' are') + ' on your sheet below, ready to open.' : '',
       held ? plural(held, 'magnet') + (held === 1 ? ' is' : ' are') + ' on a sheet another device is printing right now.' : '',
-      awaitingCount() ? plural(awaitingCount(), 'magnet') + ' waiting for the guest to finish paying online.' : ''
+      awaitingCount() ? plural(awaitingCount(), 'magnet') + (awaitingCount() === 1 ? ' is' : ' are') + ' waiting for payment. They print once paid.' : ''
     ].filter(Boolean).join(' ');
     var one = $('print-one'), all = $('print-all');
     /* one sheet at a time on each device: open or cancel the ready one first */
@@ -928,12 +944,13 @@
       var cost = o.paid_at && o.paid_amount != null ? Number(o.paid_amount) : C.priceFor(count);
       if (money && cost != null && !o.staff_made) meta.appendChild(el('strong', 'price', C.money(cost)));
       if (o.staff_made) meta.appendChild(el('span', 'chip online', 'Staff order'));
-      if (money && !o.staff_made) meta.appendChild(awaitingPay(o) ? el('span', 'chip held', 'Paying online')
-        : el('span', 'chip ' + (o.paid_at ? (o.square_payment_id ? 'paid online' : 'paid') : 'unpaid'), o.paid_at ? (o.square_payment_id ? 'Paid online' : 'Paid') : atTable(o) ? 'Pays at the table' : 'Not paid'));
+      var held = awaitingPay(o);
+      if (money && !o.staff_made) meta.appendChild(held ? el('span', 'chip held', 'Not paid yet')
+        : el('span', 'chip ' + (o.paid_at ? (o.square_payment_id ? 'paid online' : 'paid') : 'unpaid'), o.paid_at ? (o.square_payment_id ? 'Paid online' : 'Paid') : 'Not paid'));
       meta.appendChild(el('span', 'note', plural(count, 'magnet') + ', ' + new Date(when(o.created_at)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
-      var label = o.status === 'new' ? (awaitingPay(o) ? 'Held until paid' : 'Waiting to print') : o.status === 'printed' ? 'Printed' : 'Picked up';
+      var label = o.status === 'new' ? (held ? 'Waiting for payment' : 'Waiting to print') : o.status === 'printed' ? 'Printed' : 'Picked up';
       var busyElsewhere = o.status === 'new' && o.order_photos.some(heldElsewhere);
-      meta.appendChild(el('span', 'chip ' + (busyElsewhere ? 'held' : o.status), busyElsewhere ? 'Printing on another device' : label));
+      if (!held || !money) meta.appendChild(el('span', 'chip ' + (busyElsewhere ? 'held' : o.status), busyElsewhere ? 'Printing on another device' : label));
       if (o.ready_at && o.status !== 'done') meta.appendChild(el('span', 'chip ready', 'Ready, guest told'));
       if (o.tip_amount > 0) meta.appendChild(el('span', 'chip paid', C.money(Number(o.tip_amount)) + ' tip'));
       head.appendChild(meta);
@@ -958,11 +975,18 @@
       li.appendChild(el('p', 'note', 'Tap a photo to fix how it is framed.'));
 
       var actions = el('div', 'row');
-      if (awaitingPay(o)) {
-        var anyway = el('button', 'btn small', 'Print without online payment'); anyway.type = 'button';
-        anyway.title = 'For a guest who pays at the table instead';
-        anyway.addEventListener('click', function () { setOrder(o, { pay_status: 'table' }); });
-        actions.appendChild(anyway);
+      /* not paid: the only thing to do is take the payment (or clear a no-show) */
+      if (held) {
+        li.appendChild(el('p', 'note', 'Prints once paid. Tap Mark paid when they pay you at the table' + (o.pay_status === 'pending' ? ', or it starts by itself when they pay on their phone.' : '.')));
+        var take = el('button', 'btn small primary', 'Mark paid' + (cost != null ? ' ' + C.money(cost) : '')); take.type = 'button';
+        take.addEventListener('click', function () { setOrder(o, { paid_at: new Date().toISOString(), paid_amount: cost }); });
+        actions.appendChild(take);
+        var drop = el('button', 'btn small', 'Remove, never paid'); drop.type = 'button';
+        drop.addEventListener('click', function () { removeUnpaid(o); });
+        actions.appendChild(drop);
+        li.appendChild(actions);
+        ul.appendChild(li);
+        return;
       }
       if (money && !o.paid_at && !o.staff_made) {
         var pay = el('button', 'btn small primary', 'Mark paid' + (cost != null ? ' ' + C.money(cost) : '')); pay.type = 'button';
@@ -1139,6 +1163,17 @@
     note('staff-msg', r.error ? 'The password did not change. Try again.' : 'Password changed. Use it next time you sign in.', r.error ? 'bad' : 'good');
   });
 
+  async function removeUnpaid(o) {
+    if (!window.confirm('Remove order #' + o.order_no + ' for ' + o.guest_name + '? They have not paid, and their photos will be deleted.')) return;
+    if (o.paid_at || o.order_photos.some(function (p) { return p.printed_at; })) return;
+    var paths = o.order_photos.map(function (p) { return p.path; }).filter(Boolean);
+    var r = await sb.from('orders').delete().eq('id', o.id).is('paid_at', null);
+    if (lostSession(r.error)) return;
+    if (r.error) { note('queue-msg', 'That did not save. Try again.', 'bad'); return; }
+    if (paths.length) sb.storage.from('uploads').remove(paths).then(function () {}, function () {});
+    note('queue-msg', 'Order #' + o.order_no + ' removed.');
+    loadOrders();
+  }
   async function setOrder(o, patch) {
     var r = await sb.from('orders').update(patch).eq('id', o.id);
     if (lostSession(r.error)) return;

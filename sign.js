@@ -38,7 +38,7 @@
       $('how-pay-sub').textContent = 'No payment needed. Tell us your name or order number.';
     } else if (q.get('pay') !== 'table') {
       $('how-pay').textContent = 'Pay on your phone';
-      $('how-pay-sub').textContent = 'Apple Pay, Google Pay or card. No waiting in line.';
+      $('how-pay-sub').textContent = 'Apple Pay, Google Pay or card. Paying cash? Pay at our table.';
     }
   }
   Array.prototype.forEach.call(document.querySelectorAll('.poster'), function (p) { if (p !== poster) p.parentNode.removeChild(p); });

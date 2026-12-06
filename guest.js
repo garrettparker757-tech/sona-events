@@ -17,6 +17,8 @@
   /* Private events can hide prices: the host pays, not the guest. */
   function priceOf(n) { return state.event && (state.event.show_prices === false || state.event.free) ? null : C.priceFor(n); }
   function isFree() { return !!(state.event && state.event.free && !STAFF); }
+  /* an event that charges: nothing is made until the order is paid (online, or at the table) */
+  function charges() { return !!(state.event && !STAFF && state.event.show_prices !== false && !state.event.free); }
   var sb = null;
   var VIEWS = ['view-loading', 'view-closed', 'view-photos', 'view-name', 'view-check', 'view-done'];
 
@@ -56,6 +58,7 @@
       if (saved.payId) {
         sb.rpc('order_payment', { p_order_id: saved.payId }).then(function (r) {
           var p = r.data && r.data[0];
+          if (p && !p.paid && (p.pay_status === 'pending' || p.pay_status === 'failed')) $('last-text').textContent = 'We start your magnets as soon as you have paid. Pay on your phone, or at the Sona Magnets table under the name ' + saved.name + '.';
           if (p && !p.paid && p.pay_status === 'pending' && p.pay_url) { $('last-pay').href = p.pay_url; $('last-pay').hidden = false; }
           /* photos were added but the new payment page was never made (page closed): make it now */
           if (p && !p.paid && p.pay_status === 'pending' && !p.pay_url) {
@@ -91,9 +94,7 @@
     $('done-hello').textContent = 'Checking your payment.';
     $('done-totalbox').hidden = true; $('pay-again').hidden = true; $('done-text').textContent = '';
     show('view-done');
-    state.fromSquare = true; state.payingId = orderId;
-    $('pay-table').hidden = false; $('pay-table').disabled = false;
-    $('pay-table-msg').textContent = 'Or pay at the Sona Magnets table and tell us your order number.';
+    state.fromSquare = true; $('pay-phone-box').hidden = true;
     var name = saved && saved.name ? ', ' + saved.name : '';
     function paid(st) {
       $('done-hello').textContent = 'Paid. Thank you' + name + '!';
@@ -115,7 +116,7 @@
       await wait(2500);
     }
     $('done-hello').textContent = 'We have not received your payment yet';
-    $('done-text').textContent = 'Your photos are saved with us. If you already paid, it can take a minute to show up: keep this page open, or show it at the Sona Magnets table.';
+    $('done-text').textContent = 'Your photos are saved with us, and we start your magnets as soon as you have paid. If you already paid, it can take a minute to show up: keep this page open, or show it at the Sona Magnets table.';
     if (st.url) { $('pay-link').href = st.url; $('pay-again').hidden = false; }
     track(orderId);
     /* keep checking quietly for a few minutes and switch to "Paid" when it arrives */
@@ -133,7 +134,8 @@
   function progressText(p) {
     if (p.status === 'done') return { step: 3, line: 'Picked up. Enjoy your magnets!', sub: '' };
     if (p.ready) return { step: 3, line: 'Your magnets are ready!', sub: 'Come to the Sona Magnets table and give us your name or order number ' + p.order_no + '.' };
-    if (p.pay_status === 'pending' && !p.paid) return { step: 1, line: 'Waiting for your payment', sub: 'Your magnets start once you have paid.' };
+    if (!p.paid && !p.printed && (p.pay_status === 'pending' || p.pay_status === 'failed' || (charges() && p.pay_status !== 'table')))
+      return { step: 1, line: 'Waiting for your payment', sub: payOnline() ? 'Pay on your phone or at the Sona Magnets table. Your magnets start once you have paid.' : 'Pay at the Sona Magnets table. Your magnets start once you have paid.' };
     if (p.printed) return { step: 2, line: 'Your magnets are being made', sub: 'We print, cut and press each one. This page shows Ready when they are done.' };
     var ahead = p.ahead_orders || 0;
     return { step: 1, line: ahead ? (ahead === 1 ? '1 order ahead of yours' : ahead + ' orders ahead of yours') : 'You are next in line',
@@ -613,10 +615,11 @@
     $('check-total').textContent = cost != null ? 'Total ' + C.money(cost) : isFree() ? 'Free' : '';
     $('check-pay').hidden = cost == null && !isFree();
     var online = payOnline() && cost != null;
-    $('check-pay').textContent = isFree() ? 'No payment needed.' : online ? (STAFF ? 'You pay on the next screen.' : 'Pay on your phone, or at the table.') : 'You pay at the table.';
+    $('check-pay').textContent = isFree() ? 'No payment needed.' : online ? 'We start making your magnets as soon as you have paid.'
+      : charges() ? 'Pay at the table, then we make your magnets.' : 'You pay at the table.';
     $('pay-methods').hidden = !online;
-    /* guests who would rather not pay on their phone send the order and pay at the table */
-    $('submit-table').hidden = !online || STAFF;
+    /* cash is still fine, but it is tucked away: the order waits until it is paid at the table */
+    $('cash-box').hidden = !online || STAFF; $('cash-box').open = false;
     /* a single magnet gets a simple $1 / $2 / $3 tip choice here; bigger orders see Square's own tip choice */
     var pickTip = online && !STAFF && state.event.tips && n === 1;
     state.check = { cost: cost, online: online, pickTip: pickTip, adding: !!state.addTo, n: n };
@@ -673,22 +676,23 @@
       b.setAttribute('aria-pressed', String(!!state.tipChosen && Number(b.getAttribute('data-tip')) === tip));
     });
     if (c.cost != null) $('check-total').textContent = 'Total ' + C.money(c.cost + tip) + (tip ? ' with a ' + C.money(tip) + ' tip' : '');
+    if (c.cost != null) $('cash-amount').textContent = C.money(c.cost);
     $('submit').textContent = STAFF ? 'Add to the print queue'
       : c.adding ? (c.online ? 'Pay ' + C.money(c.cost) + ' for all ' + plural(c.n, 'magnet') : 'Add these to my order')
-      : c.online ? 'Pay ' + C.money(c.cost + tip) + ' and make my magnets' : 'Yes, make my magnets';
+      : c.online ? 'Pay ' + C.money(c.cost + tip) + ' and make my magnets' : charges() ? 'Send my order' : 'Yes, make my magnets';
   }
   Array.prototype.forEach.call(document.querySelectorAll('#tip-box [data-tip]'), function (b) {
     b.addEventListener('click', function () { state.tip = Number(b.getAttribute('data-tip')) || 0; state.tipChosen = true; showTip(); });
   });
-  async function send(e, viaTable) {
+  async function send(e, cash) {
     if (e && e.preventDefault) e.preventDefault();
     if (state.sending) return;
-    viaTable = viaTable === true && !STAFF;
+    cash = cash === true && !STAFF;
     var name = $('guest-name').value.trim();
     if (!name) { show('view-name', 'guest-name'); return; }
     if (!state.items.length) { show('view-photos', 'photos-title'); return; }
     state.sending = true;
-    $('submit').disabled = true; $('submit-table').disabled = true; note('check-msg', '');
+    $('submit').disabled = true; $('submit-cash').disabled = true; note('check-msg', '');
     var steps = state.items.length + 1;
     progress('Getting started.', 0, steps);
     $('sending').hidden = false;
@@ -729,42 +733,33 @@
         state.addTo = null; state.orderId = null;
         state.items.forEach(function (x) { x.uploaded = null; });
         saveDraft();
-        $('sending').hidden = true; state.sending = false; $('submit').disabled = false; $('submit-table').disabled = false;
+        $('sending').hidden = true; state.sending = false; $('submit').disabled = false; $('submit-cash').disabled = false;
         goCheck();
         note('check-msg', 'Order ' + was + ' is already paid or being made, so these photos will be a new order. Tap the yellow button to send them.', 'bad');
         return;
       }
       if (res.error) throw res.error;
       var adding = !!state.addTo, orderNo = adding ? res.data && res.data[0] && res.data[0].order_no : res.data;
-      var count = adding ? (res.data && res.data[0] && res.data[0].magnets) || inOrder() : total(), orderId = state.orderId, tip = !viaTable && state.check && state.check.pickTip ? (state.tip || 0) : 0;
-      /* paying at the table: if the order was already waiting for an online payment, release it to the print queue */
-      var tableNote = '';
-      if (viaTable && adding) {
-        var released = await payAtTable(orderId);
-        if (!released) {
-          try {
-            var was2 = await sb.rpc('order_payment', { p_order_id: orderId });
-            if (was2.data && was2.data[0] && was2.data[0].pay_status === 'pending' && !was2.data[0].paid) tableNote = ' Tell us order ' + orderNo + ' at the table so we can start your magnets.';
-          } catch (err) {}
-        }
-      }
+      var count = adding ? (res.data && res.data[0] && res.data[0].magnets) || inOrder() : total(), orderId = state.orderId, tip = !cash && state.check && state.check.pickTip ? (state.tip || 0) : 0;
       $('done-hello').textContent = adding ? 'Added to your order, ' + name + '!' : 'You are all set, ' + name + '!';
       $('done-no').textContent = orderNo;
       var cost = priceOf(count);
       $('done-total').textContent = cost != null ? C.money(cost) : 'Free';
       $('done-totalbox').hidden = cost == null && !isFree();
-      $('done-pay').textContent = isFree() ? 'No payment needed. Enjoy!' : viaTable ? 'Please pay at the table with cash or card.' : 'Please pay at the table.';
-      $('pay-again').hidden = true;
-      $('done-text').textContent = (adding ? 'Order ' + orderNo + ' now has ' + plural(count, 'magnet') + '. ' : '') + doneText(count) + tableNote;
-      var online = payOnline() && cost != null && !viaTable;
+      $('done-pay').textContent = isFree() ? 'No payment needed. Enjoy!' : 'Please pay at the table.';
+      $('pay-again').hidden = true; $('pay-phone-box').hidden = true;
+      $('done-text').textContent = (adding ? 'Order ' + orderNo + ' now has ' + plural(count, 'magnet') + '. ' : '') + doneText(count);
+      /* the order waits for payment at the table: say so plainly, nothing is made until then */
+      if (charges() && cost != null) payAtTableScreen(orderId, orderNo, cost, adding ? count : 0, cash ? 'cash' : 'table');
+      var online = payOnline() && cost != null && !cash;
       /* online payment may have been switched on after this page opened: the server knows for sure */
-      if (!online && !viaTable && !STAFF && cost != null) {
+      if (!online && !cash && !STAFF && cost != null) {
         try {
           var ps = await sb.rpc('order_payment', { p_order_id: orderId });
           if (ps.data && ps.data[0] && ps.data[0].pay_status === 'pending') online = true;
         } catch (err) {}
       }
-      if (!STAFF) try { localStorage.setItem(storeKey(), JSON.stringify({ no: orderNo, id: orderId, name: name, count: count, at: Date.now(), payId: online ? orderId : null })); } catch (err) {}
+      if (!STAFF) try { localStorage.setItem(storeKey(), JSON.stringify({ no: orderNo, id: orderId, name: name, count: count, at: Date.now(), payId: online || (cash && payOnline()) ? orderId : null })); } catch (err) {}
       if (!STAFF && !online) track(orderId);
       if (STAFF) {
         $('done-hello').textContent = 'Added to the print queue';
@@ -780,7 +775,7 @@
           var pay = await squareCall('create', orderId, tip);
           if (pay.url) { location.href = pay.url; return; }
         } catch (err) {}
-        $('done-pay').textContent = 'The payment page did not open, so please pay at the table.';
+        payAtTableScreen(orderId, orderNo, cost, adding ? count : 0, 'failed');
         track(orderId);
       }
       $('last-order').hidden = true;
@@ -790,50 +785,42 @@
       $('sending').hidden = true;
       note('check-msg', friendly(err), 'bad');
     }
-    state.sending = false; $('submit').disabled = false; $('submit-table').disabled = false;
+    state.sending = false; $('submit').disabled = false; $('submit-cash').disabled = false;
   }
-  /* takes an order off online payment so it prints now and is paid at the table; false if that did not work */
-  async function payAtTable(orderId) {
-    for (var attempt = 0; attempt < 2; attempt++) {
-      try {
-        var r = await sb.rpc('pay_at_table', { p_order_id: orderId });
-        if (!r.error) return true;
-        if (/BAD_ORDER|function|schema cache|not find/i.test(String(r.error.message || ''))) return false;
-      } catch (err) {}
-      await wait(1000 * (attempt + 1));
-    }
-    return false;
+  /* Done screen for an order that is paid at the table: nothing is made until then.
+     why: 'cash' (guest chose cash), 'table' (event without online payment), 'failed' (Square page did not open) */
+  function payAtTableScreen(orderId, orderNo, cost, nowHas, why) {
+    $('done-hello').textContent = 'Almost done! One more step';
+    $('done-total').textContent = C.money(cost); $('done-totalbox').hidden = false;
+    $('done-pay').textContent = why === 'cash' ? 'Pay with cash at the Sona Magnets table.'
+      : why === 'failed' ? 'The payment page did not open. Please pay at the Sona Magnets table.'
+      : 'Please pay at the Sona Magnets table.';
+    $('done-text').textContent = (nowHas ? 'Order ' + orderNo + ' now has ' + plural(nowHas, 'magnet') + '. ' : '') +
+      'Tell us your name or order number ' + orderNo + '. We start making your magnets as soon as you have paid.';
+    /* on an online-payment event they can still change their mind and pay on the phone */
+    state.payingId = orderId;
+    $('pay-phone').textContent = why === 'failed' ? 'Try paying on my phone again' : 'Pay on my phone instead';
+    $('pay-phone').disabled = false; note('pay-phone-msg', '');
+    $('pay-phone-box').hidden = !payOnline();
   }
 
   /* ---------- start ---------- */
   $('order-form').addEventListener('submit', goCheck);
   $('submit').addEventListener('click', send);
-  $('submit-table').addEventListener('click', function (e) { send(e, true); });
+  $('submit-cash').addEventListener('click', function (e) { send(e, true); });
   $('check-back').addEventListener('click', function () { show('view-photos', 'photos-title'); renderPhotos(); });
   /* add more photos to the order just sent: a fresh page set up for adding */
   function goAdd() { if (tracking.id) location.assign(location.pathname + '?add=' + encodeURIComponent(tracking.id)); }
   $('add-more').addEventListener('click', goAdd);
-  $('pay-table').addEventListener('click', async function () {
-    var id = state.payingId; if (!id) return;
-    var btn = this; btn.disabled = true;
-    var ok = await payAtTable(id);
-    var no = $('done-no').textContent;
-    if (ok) {
-      try { var saved = JSON.parse(localStorage.getItem(storeKey()) || 'null'); if (saved && saved.payId === id) { saved.payId = null; localStorage.setItem(storeKey(), JSON.stringify(saved)); } } catch (err) {}
-      state.payingId = null;
-      $('pay-again').hidden = true;
-      var saved2 = null; try { saved2 = JSON.parse(localStorage.getItem(storeKey()) || 'null'); } catch (err) {}
-      var cost = saved2 && saved2.count ? priceOf(saved2.count) : null;
-      $('done-hello').textContent = 'No problem, pay at the table!';
-      $('done-total').textContent = cost != null ? C.money(cost) : '';
-      $('done-pay').textContent = 'Please pay at the table with cash or card.';
-      $('done-totalbox').hidden = cost == null;
-      $('done-text').textContent = doneText(saved2 && saved2.count);
-      track(id);
-    } else {
-      btn.hidden = true;
-      $('pay-table-msg').textContent = 'No problem. Show this page at the Sona Magnets table' + (no ? ' and tell us order ' + no : '') + ', and we will start your magnets.';
-    }
+  $('pay-phone').addEventListener('click', async function () {
+    var id = state.payingId, btn = this; if (!id) return;
+    btn.disabled = true; note('pay-phone-msg', 'Opening the payment page.');
+    try {
+      var pay = await squareCall('create', id);
+      if (pay.url) { location.href = pay.url; return; }
+    } catch (err) {}
+    btn.disabled = false;
+    note('pay-phone-msg', 'The payment page did not open. Please pay at the Sona Magnets table.', 'bad');
   });
   $('last-add').addEventListener('click', goAdd);
   $('addto-cancel').addEventListener('click', async function () {
