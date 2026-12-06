@@ -58,8 +58,8 @@
 -- order_photos.ov_off (migration per_photo_overlay_off): the guest took the overlay off this photo; it prints without it.
 -- events.print_with (migration events_print_with): two events share print sheets; the staff page pairs them both ways.
 
--- Pay first: on an event that charges (show_prices and not free), a guest's order is held back from
--- printing until it is paid: online through Square (pay_status 'pending' until the webhook marks it paid),
--- or at the table, where staff tap Mark paid (paid_at). This is enforced on the staff page; guests who pay
--- cash send the order from "Paying with cash?" and it waits the same way. pay_status 'table' is from before
--- this rule (staff printed an online order unpaid) and stays printable.
+-- Pay first (events with online payment only): a guest's order is held back from printing until it is paid,
+-- online through Square (pay_status 'pending' until the webhook marks it paid) or at the table in cash, where
+-- staff tap Mark paid (paid_at). Guests who pay cash send the order from "Paying with cash?" and it waits the
+-- same way. Staff can still print one anyway (pay_status 'table'). Enforced on the staff page; free events
+-- and events without online payment never hold orders.

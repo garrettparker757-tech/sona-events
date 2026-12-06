@@ -634,8 +634,8 @@
     res.data.forEach(function (o) { o.order_photos.sort(byCreated); });
     if (state.known) {
       var fresh = res.data.filter(function (o) { return !state.known[o.id]; });
-      /* held for payment last time, printable now: it was just paid */
-      var paidNow = res.data.filter(function (o) { return state.known[o.id] && state.wasHeld[o.id] && !awaitingPay(o) && o.status === 'new'; });
+      /* held for payment last time, paid now (not staff printing it anyway): money in, ready to print */
+      var paidNow = res.data.filter(function (o) { return state.known[o.id] && state.wasHeld[o.id] && o.paid_at && !awaitingPay(o) && o.status === 'new'; });
       if (fresh.length || paidNow.length) { fresh.concat(paidNow).forEach(function (o) { state.fresh[o.id] = true; }); announce(fresh, paidNow); }
     }
     state.known = {}; state.wasHeld = {};
@@ -793,17 +793,15 @@
     C.drawCrop(g, item, 0, 0, canvas.width);
     C.drawOverlay(g, C.overlayFor(base, item), 0, 0, canvas.width);
   }
-  /* Pay first: on an event that charges, a guest's order is held back from printing until it is paid,
-     online through Square or at the table (staff tap Mark paid). Staff orders never wait.
-     pay_status 'table' is an order staff let through before this rule, so it stays printable;
-     an order that already has printed magnets is made, so holding it again would only get in the way. */
-  function evOf(o) { var p = state.partner; return p && p.orders.indexOf(o) >= 0 ? p.event : state.event; }
-  function charges(ev) { return !!ev && ev.show_prices !== false && !ev.free; }
+  /* Pay first, on events with online payment: a guest's order is held back from printing until it is paid,
+     on the phone through Square or at the table in cash (staff tap Mark paid). Staff can still print one
+     anyway (pay_status 'table'), for when a payment does not go through. Free events and events without
+     online payment never hold orders, and staff orders never wait. An order that already has printed
+     magnets is made, so holding it again would only get in the way. */
   function awaitingPay(o) {
     if (o.paid_at || o.staff_made || o.status !== 'new') return false;
     if (o.order_photos.some(function (p) { return p.printed_at; })) return false;
-    if (o.pay_status === 'pending' || o.pay_status === 'failed') return true;
-    return o.pay_status !== 'table' && charges(evOf(o));
+    return o.pay_status === 'pending' || o.pay_status === 'failed';
   }
   function awaitingCount() {
     var n = 0;
@@ -975,12 +973,19 @@
       li.appendChild(el('p', 'note', 'Tap a photo to fix how it is framed.'));
 
       var actions = el('div', 'row');
-      /* not paid: the only thing to do is take the payment (or clear a no-show) */
+      /* not paid: take the payment, print it anyway if a payment did not go through, or clear a no-show */
       if (held) {
-        li.appendChild(el('p', 'note', 'Prints once paid. Tap Mark paid when they pay you at the table' + (o.pay_status === 'pending' ? ', or it starts by itself when they pay on their phone.' : '.')));
+        li.appendChild(el('p', 'note', 'Prints once paid. Tap Mark paid when they pay you at the table, or it starts by itself when they pay on their phone.'));
         var take = el('button', 'btn small primary', 'Mark paid' + (cost != null ? ' ' + C.money(cost) : '')); take.type = 'button';
         take.addEventListener('click', function () { setOrder(o, { paid_at: new Date().toISOString(), paid_amount: cost }); });
         actions.appendChild(take);
+        var anyway = el('button', 'btn small', 'Print without payment'); anyway.type = 'button';
+        anyway.title = 'For when a payment did not go through: it goes into the print queue, still marked Not paid';
+        anyway.addEventListener('click', function () {
+          if (!window.confirm('Print order #' + o.order_no + ' for ' + o.guest_name + ' before it is paid? It goes into the print queue and stays marked Not paid.')) return;
+          setOrder(o, { pay_status: 'table' });
+        });
+        actions.appendChild(anyway);
         var drop = el('button', 'btn small', 'Remove, never paid'); drop.type = 'button';
         drop.addEventListener('click', function () { removeUnpaid(o); });
         actions.appendChild(drop);

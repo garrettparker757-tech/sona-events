@@ -17,8 +17,6 @@
   /* Private events can hide prices: the host pays, not the guest. */
   function priceOf(n) { return state.event && (state.event.show_prices === false || state.event.free) ? null : C.priceFor(n); }
   function isFree() { return !!(state.event && state.event.free && !STAFF); }
-  /* an event that charges: nothing is made until the order is paid (online, or at the table) */
-  function charges() { return !!(state.event && !STAFF && state.event.show_prices !== false && !state.event.free); }
   var sb = null;
   var VIEWS = ['view-loading', 'view-closed', 'view-photos', 'view-name', 'view-check', 'view-done'];
 
@@ -134,8 +132,8 @@
   function progressText(p) {
     if (p.status === 'done') return { step: 3, line: 'Picked up. Enjoy your magnets!', sub: '' };
     if (p.ready) return { step: 3, line: 'Your magnets are ready!', sub: 'Come to the Sona Magnets table and give us your name or order number ' + p.order_no + '.' };
-    if (!p.paid && !p.printed && (p.pay_status === 'pending' || p.pay_status === 'failed' || (charges() && p.pay_status !== 'table')))
-      return { step: 1, line: 'Waiting for your payment', sub: payOnline() ? 'Pay on your phone or at the Sona Magnets table. Your magnets start once you have paid.' : 'Pay at the Sona Magnets table. Your magnets start once you have paid.' };
+    if (!p.paid && !p.printed && (p.pay_status === 'pending' || p.pay_status === 'failed'))
+      return { step: 1, line: 'Waiting for your payment', sub: 'Pay on your phone or at the Sona Magnets table. Your magnets start once you have paid.' };
     if (p.printed) return { step: 2, line: 'Your magnets are being made', sub: 'We print, cut and press each one. This page shows Ready when they are done.' };
     var ahead = p.ahead_orders || 0;
     return { step: 1, line: ahead ? (ahead === 1 ? '1 order ahead of yours' : ahead + ' orders ahead of yours') : 'You are next in line',
@@ -613,10 +611,10 @@
       ? plural(total(), 'new magnet') + ' added to order ' + state.addTo.no + ', so ' + plural(n, 'magnet') + ' in all for ' + name
       : plural(n, 'magnet') + ' for ' + name;
     $('check-total').textContent = cost != null ? 'Total ' + C.money(cost) : isFree() ? 'Free' : '';
-    $('check-pay').hidden = cost == null && !isFree();
     var online = payOnline() && cost != null;
-    $('check-pay').textContent = isFree() ? 'No payment needed.' : online ? 'We start making your magnets as soon as you have paid.'
-      : charges() ? 'Pay at the table, then we make your magnets.' : 'You pay at the table.';
+    /* events without online payment: no payment line at all (they do not pay at the table either) */
+    $('check-pay').textContent = isFree() ? 'No payment needed.' : online ? 'We start making your magnets as soon as you have paid.' : '';
+    $('check-pay').hidden = !isFree() && !online;
     $('pay-methods').hidden = !online;
     /* cash is still fine, but it is tucked away: the order waits until it is paid at the table */
     $('cash-box').hidden = !online || STAFF; $('cash-box').open = false;
@@ -679,7 +677,7 @@
     if (c.cost != null) $('cash-amount').textContent = C.money(c.cost);
     $('submit').textContent = STAFF ? 'Add to the print queue'
       : c.adding ? (c.online ? 'Pay ' + C.money(c.cost) + ' for all ' + plural(c.n, 'magnet') : 'Add these to my order')
-      : c.online ? 'Pay ' + C.money(c.cost + tip) + ' and make my magnets' : charges() ? 'Send my order' : 'Yes, make my magnets';
+      : c.online ? 'Pay ' + C.money(c.cost + tip) + ' and make my magnets' : 'Yes, make my magnets';
   }
   Array.prototype.forEach.call(document.querySelectorAll('#tip-box [data-tip]'), function (b) {
     b.addEventListener('click', function () { state.tip = Number(b.getAttribute('data-tip')) || 0; state.tipChosen = true; showTip(); });
@@ -746,11 +744,12 @@
       var cost = priceOf(count);
       $('done-total').textContent = cost != null ? C.money(cost) : 'Free';
       $('done-totalbox').hidden = cost == null && !isFree();
-      $('done-pay').textContent = isFree() ? 'No payment needed. Enjoy!' : 'Please pay at the table.';
+      $('done-pay').textContent = isFree() ? 'No payment needed. Enjoy!' : '';
+      $('done-pay').hidden = !isFree();
       $('pay-again').hidden = true; $('pay-phone-box').hidden = true;
       $('done-text').textContent = (adding ? 'Order ' + orderNo + ' now has ' + plural(count, 'magnet') + '. ' : '') + doneText(count);
-      /* the order waits for payment at the table: say so plainly, nothing is made until then */
-      if (charges() && cost != null) payAtTableScreen(orderId, orderNo, cost, adding ? count : 0, cash ? 'cash' : 'table');
+      /* paying cash: the order waits until it is paid at the table, so say so plainly */
+      if (cash && cost != null) payAtTableScreen(orderId, orderNo, cost, adding ? count : 0, 'cash');
       var online = payOnline() && cost != null && !cash;
       /* online payment may have been switched on after this page opened: the server knows for sure */
       if (!online && !cash && !STAFF && cost != null) {
@@ -787,14 +786,14 @@
     }
     state.sending = false; $('submit').disabled = false; $('submit-cash').disabled = false;
   }
-  /* Done screen for an order that is paid at the table: nothing is made until then.
-     why: 'cash' (guest chose cash), 'table' (event without online payment), 'failed' (Square page did not open) */
+  /* Done screen for an online-payment order that is paid at the table instead: nothing is made until then.
+     why: 'cash' (guest chose cash) or 'failed' (the Square page did not open) */
   function payAtTableScreen(orderId, orderNo, cost, nowHas, why) {
     $('done-hello').textContent = 'Almost done! One more step';
     $('done-total').textContent = C.money(cost); $('done-totalbox').hidden = false;
+    $('done-pay').hidden = false;
     $('done-pay').textContent = why === 'cash' ? 'Pay with cash at the Sona Magnets table.'
-      : why === 'failed' ? 'The payment page did not open. Please pay at the Sona Magnets table.'
-      : 'Please pay at the Sona Magnets table.';
+      : 'The payment page did not open. Please pay at the Sona Magnets table.';
     $('done-text').textContent = (nowHas ? 'Order ' + orderNo + ' now has ' + plural(nowHas, 'magnet') + '. ' : '') +
       'Tell us your name or order number ' + orderNo + '. We start making your magnets as soon as you have paid.';
     /* on an online-payment event they can still change their mind and pay on the phone */
