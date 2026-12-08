@@ -385,3 +385,10 @@ body.signpage.embed .signbar { display: none; }
 .btn.dots { padding-left: 12px; padding-right: 12px; letter-spacing: 1px; }
 .boothtools { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; background: var(--good-soft); }
 .boothtools p { margin: 0; flex: 1 1 180px; font-weight: 700; }
+
+/* photo booth: the guest's own picture on the last page, to keep */
+.keepsake { display: flex; flex-direction: column; align-items: center; gap: 12px; align-self: stretch; }
+.keeppics { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; padding: 6px 0 2px; }
+.keeppics img { width: min(240px, 62vw); height: auto; aspect-ratio: 1 / 1; display: block; border: 3px solid var(--ink); border-radius: 22px; background: var(--teal-soft); box-shadow: 0 5px 0 var(--ink), 10px -8px 0 -3px var(--pink), -10px 9px 0 -3px var(--sun); transform: rotate(-2deg); -webkit-touch-callout: default; user-select: auto; }
+.keeppics img:nth-child(even) { transform: rotate(2deg); }
+.done .stack#done-nobox { align-items: center; }

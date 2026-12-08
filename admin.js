@@ -535,17 +535,13 @@
     });
     return out.sort(function (a, b) { return b.mins - a.mins; });
   }
-  /* Photo booth: one magnet per guest, so printing waits for a sheet to fill. The reminder speaks up when a
-     full sheet is ready, or when a part sheet has waited long enough that it is kinder to print it. */
-  var BOOTH_WAIT = 8 * 60000;
+  /* Photo booth: one magnet per guest, and paper is saved by printing full sheets only. So the reminder
+     speaks up when a sheet is full, and its button prints that sheet. Part sheets wait quietly;
+     the last few at the end of the event are printed by hand from the Print card. */
   function boothLate() {
     var rows = waitingRows(), per = layout().per, n = tally(rows);
-    if (!n) return '';
-    if (tally(fullSheetRows(rows, per))) return 'A full sheet is ready to print' + (n > per ? ': ' + n + ' magnets are waiting.' : '.');
-    var now = Date.now(), oldest = 0;
-    rows.forEach(function (r) { var start = waitStart(r.order); if (start) oldest = Math.max(oldest, now - start); });
-    if (oldest < BOOTH_WAIT) return '';
-    return plural(n, 'magnet') + (n === 1 ? ' has' : ' have') + ' waited ' + Math.floor(oldest / 60000) + ' minutes. Print ' + (n === 1 ? 'it' : 'them') + ' now, or wait for ' + (per - n) + ' more to fill the sheet.';
+    if (!n || !tally(fullSheetRows(rows, per))) return '';
+    return 'A full sheet is ready to print' + (n > per ? ': ' + n + ' magnets are waiting.' : ': ' + per + ' magnets, no empty spaces.');
   }
   function checkLate() {
     var bar = $('late-bar');
@@ -553,7 +549,9 @@
       var say = boothLate();
       if (!say) { bar.hidden = true; bar.classList.remove('float'); state.lastRemind = 0; return; }
       $('late-text').textContent = say;
+      $('late-ok').textContent = 'Print it now';
     } else {
+      $('late-ok').textContent = 'On it';
       var late = lateOrders();
       if (!late.length) { bar.hidden = true; bar.classList.remove('float'); state.lastRemind = 0; return; }
       var tag = function (x) { return state.partner && x.ev && x.ev.id === state.partner.event.id ? shortName(state.partner.event) + ' ' : ''; };
@@ -577,6 +575,8 @@
     $('late-bar').classList.remove('float');
     var card = $('print-card');
     if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    /* photo booth: the reminder is for a full sheet, so its button prints it */
+    if (isBooth()) makeSheets('full');
   });
   setInterval(function () { try { checkLate(); } catch (err) {} }, 15000);
   function armAudio() {
@@ -904,6 +904,7 @@
     var missing = (per - rest % per) % per, text;
     if (!waiting) text = mine ? 'Nothing else is waiting to print.' : 'Nothing is waiting to print.';
     else if (full) text = plural(sheets, 'full sheet') + ' ready (' + plural(full, 'magnet') + ').' + (rest ? ' ' + rest + ' more waiting, ' + missing + ' short of the next sheet.' : '');
+    else if (waiting < per && isBooth()) text = waiting + ' of ' + per + ' on this sheet. It is ready to print when ' + missing + ' more ' + (missing === 1 ? 'comes' : 'come') + ' in.';
     else if (waiting < per) text = waiting + ' of ' + per + ' waiting. ' + missing + ' more ' + (missing === 1 ? 'fills' : 'fill') + ' the sheet.';
     else text = plural(waiting, 'magnet') + ' waiting. ' + missing + ' more ' + (missing === 1 ? 'fills' : 'fill') + ' the last sheet.';
     $('sheet-text').textContent = text;
@@ -921,6 +922,10 @@
     all.textContent = full || waiting > per ? 'Print everything waiting (' + plural(waiting, 'magnet') + ', ' + plural(Math.ceil(waiting / per), 'sheet') + ')'
       : 'Print ' + (waiting === 1 ? 'this 1' : 'these ' + waiting) + ' now (part of a sheet)';
     all.className = 'btn' + (!full && !special ? ' primary' : '');
+    if (isBooth() && rest) {
+      all.className = 'btn small';
+      all.textContent = full ? 'Print everything, part sheet too (' + plural(waiting, 'magnet') + ')' : 'End of the event? Print ' + (waiting === 1 ? 'this 1' : 'these ' + waiting) + ' on a part sheet';
+    }
   }
   function layout() { return Sheet.geometry(T); }
   function renderFilter() {
@@ -1783,7 +1788,14 @@
     await loadOrders();
   }
   $('print-one').addEventListener('click', function () { makeSheets('full'); });
-  $('print-all').addEventListener('click', function () { makeSheets('all'); });
+  $('print-all').addEventListener('click', function () {
+    /* photo booth: full sheets save the most paper, so a part sheet is a choice, not a slip of the finger */
+    if (isBooth()) {
+      var per = layout().per, n = tally(waitingRows()), short = (per - n % per) % per;
+      if (short && !window.confirm('This prints a sheet with ' + short + ' empty ' + (short === 1 ? 'space' : 'spaces') + '. Print it anyway? (Good for the last guests of the event.)')) return;
+    }
+    makeSheets('all');
+  });
   /* The links open or save the PDF by themselves; marking happens alongside. */
   function pdfFile(blob, name) {
     try { return new File([blob], name || 'sona-magnets-sheets.pdf', { type: 'application/pdf' }); } catch (err) { return null; }

@@ -22,6 +22,7 @@
 
   function show(view, focusId) {
     if (view !== 'view-booth') { try { boothStop(); } catch (err) {} }
+    if (view === 'view-done') { try { boothDone(); } catch (err) {} }
     VIEWS.forEach(function (id) { $(id).hidden = id !== view; });
     $('help-line').hidden = view === 'view-loading';
     window.scrollTo(0, 0);
@@ -78,11 +79,13 @@
     if (r.error) throw r.error;
     return r.data || {};
   }
-  function doneText(count, paid) {
+  function doneText(count, paid, justReady) {
     var ready = state.event.kind === 'private'
       ? 'They will be ready a little later, so please pick them up at the Sona Magnets table before the end of the event. Just tell us your name or order number.'
       : 'They will be ready in 10-15 minutes, so feel free to shop around. Then come back to the table and tell us your name or order number.';
-    return (count ? 'We are making ' + plural(count, 'magnet') + ' for you. ' : 'We are making your magnets. ') + ready;
+    /* photo booth with one magnet: talk about "your magnet", and pickup is by name */
+    if (isBooth() && count === 1) return (justReady ? '' : 'We are making your magnet. ') + byName(ready).replace('They will be ready', 'It will be ready').replace('pick them up', 'pick it up');
+    return (justReady ? '' : count ? 'We are making ' + plural(count, 'magnet') + ' for you. ' : 'We are making your magnets. ') + byName(ready);
   }
   /* Back from Square: say whether the payment went through. */
   async function returnFromSquare(orderId) {
@@ -132,7 +135,8 @@
   var tracking = { id: null, timer: null, wasReady: false, since: 0, compact: false };
   function progressText(p) {
     if (p.status === 'done') return { step: 3, line: 'Picked up. Enjoy your magnets!', sub: '' };
-    if (p.ready) return { step: 3, line: 'Your magnets are ready!', sub: 'Come to the Sona Magnets table and give us your name or order number ' + p.order_no + '.' };
+    if (p.ready && isBooth() && state.event.max_magnets === 1) return { step: 3, line: 'Your magnet is ready!', sub: 'Come to the Sona Magnets table and give us your name.' };
+    if (p.ready) return { step: 3, line: 'Your magnets are ready!', sub: isBooth() ? 'Come to the Sona Magnets table and give us your name.' : 'Come to the Sona Magnets table and give us your name or order number ' + p.order_no + '.' };
     if (!p.paid && !p.printed && (p.pay_status === 'pending' || p.pay_status === 'failed'))
       return { step: 1, line: 'Waiting for your payment', sub: 'Pay on your phone or at the Sona Magnets table. Your magnets start once you have paid.' };
     if (p.printed) return { step: 2, line: 'Your magnets are being made', sub: 'We print, cut and press each one. This page shows Ready when they are done.' };
@@ -151,7 +155,7 @@
     return saved.count < ev.max_magnets;
   }
   function showProgress(p, compact) {
-    var t = progressText(p), ready = p.ready && p.status !== 'done', addable = canAdd(p) && !STAFF;
+    var t = progressText(p), ready = p.ready && p.status !== 'done', addable = canAdd(p) && !STAFF && !isBooth();
     if (compact) $('last-add').hidden = !addable;
     else { $('add-more').hidden = !addable; $('again').textContent = addable ? 'Start a separate order' : 'Order more magnets'; }
     if (compact) {
@@ -756,6 +760,102 @@
   });
   window.addEventListener('pagehide', boothStop);
 
+  /* ---------- photo booth: the last page ----------
+     No order number (pickup is by name), no way to start another order (one per guest), and their
+     picture to keep: Save my photo opens the phone's share sheet, where Save Image puts it in the camera roll. */
+  function byName(text) { return isBooth() ? text.replace(' or order number', '') : text; }
+  function keepKey() { return 'sona-keep-' + slug; }
+  var keep = null;   /* { id: order, pics: [JPEG data URLs] } */
+  function keepMake(orderId, items) {
+    var pics = [];
+    items.slice(0, 4).forEach(function (it) {
+      try {
+        var c = document.createElement('canvas'), n = 1080; c.width = c.height = n;
+        var g = c.getContext('2d');
+        g.fillStyle = '#fff'; g.fillRect(0, 0, n, n); g.imageSmoothingQuality = 'high';
+        C.drawFront(g, it, state.overlay, n);
+        pics.push(c.toDataURL('image/jpeg', 0.88));
+        c.width = c.height = 0;
+      } catch (err) {}
+    });
+    keep = pics.length ? { id: orderId, pics: pics } : null;
+    try { if (keep) localStorage.setItem(keepKey(), JSON.stringify(keep)); else localStorage.removeItem(keepKey()); } catch (err) {}
+  }
+  function keepLoad() {
+    if (keep) return keep;
+    try { var k = JSON.parse(localStorage.getItem(keepKey()) || 'null'); if (k && k.pics && k.pics.length) keep = k; } catch (err) {}
+    return keep;
+  }
+  function boothDone() {
+    var on = isBooth();
+    $('done-nobox').hidden = on;
+    if (on) { $('again').hidden = true; $('add-more').hidden = true; $('pay-again-note').textContent = 'Paying with cash instead? Bring it to the Sona Magnets table and tell us your name. We start your magnet as soon as you have paid.'; }
+    var k = on ? keepLoad() : null, box = $('keep-pics');
+    $('keep').hidden = !k;
+    if (!k) return;
+    box.replaceChildren();
+    k.pics.forEach(function (u, i) { var im = new Image(); im.alt = 'Your magnet photo' + (k.pics.length > 1 ? ' ' + (i + 1) : ''); im.src = u; box.appendChild(im); });
+    $('keep-save').textContent = k.pics.length > 1 ? 'Save my photos' : 'Save my photo';
+    note('keep-msg', 'Keep it! You can also press and hold the picture to save it.');
+  }
+  function dataFile(u, name) {
+    var bin = atob(u.split(',')[1]), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new File([bytes], name, { type: 'image/jpeg' });
+  }
+  $('keep-save').addEventListener('click', async function () {
+    var k = keepLoad(); if (!k) return;
+    var files = [];
+    try { files = k.pics.map(function (u, i) { return dataFile(u, 'sona-magnet' + (k.pics.length > 1 ? '-' + (i + 1) : '') + '.jpg'); }); } catch (err) {}
+    /* the share sheet is the one-tap way into the camera roll (Save Image) */
+    try {
+      if (files.length && navigator.canShare && navigator.canShare({ files: files })) {
+        await navigator.share({ files: files });
+        note('keep-msg', 'Done! If you tapped Save Image, it is in your photos now.', 'good');
+        return;
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;   /* they closed the share sheet */
+    }
+    /* older phones: download it, and say how to save it by hand */
+    try {
+      k.pics.forEach(function (u, i) {
+        var a = document.createElement('a'); a.href = u; a.download = 'sona-magnet' + (k.pics.length > 1 ? '-' + (i + 1) : '') + '.jpg';
+        document.body.appendChild(a); a.click(); a.remove();
+      });
+    } catch (err) {}
+    note('keep-msg', 'Look in your downloads. Or press and hold the picture, then tap Save to Photos (or Download image).');
+  });
+  /* One order per guest: coming back to the page shows the order they already sent, not the camera. */
+  async function boothAlready() {
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem(storeKey()) || 'null'); } catch (err) {}
+    if (!saved || !saved.id || Date.now() - saved.at > 12 * 3600 * 1000) return false;
+    var p = null, failed = false;
+    try {
+      var r = await sb.rpc('order_progress', { p_order_id: saved.id });
+      if (r.error) failed = true; else p = r.data && r.data[0];
+    } catch (err) { failed = true; }
+    /* the order is gone (staff removed it): they may take a new photo */
+    if (!failed && !p) { try { localStorage.removeItem(storeKey()); localStorage.removeItem(keepKey()); } catch (err) {} keep = null; return false; }
+    $('done-hello').textContent = p && p.status === 'done' ? 'Enjoy your magnet, ' + saved.name + '!' : 'Your photo is in, ' + saved.name + '!';
+    $('done-totalbox').hidden = true; $('pay-again').hidden = true; $('pay-phone-box').hidden = true;
+    $('done-text').textContent = 'It is one ' + (state.event.max_magnets === 1 ? 'magnet' : 'order') + ' per guest at this event, and yours is ' + (p && p.status === 'done' ? 'already picked up.' : 'on the way. ' + doneText(saved.count, false, true));
+    $('last-order').hidden = true;
+    show('view-done');
+    track(saved.id);
+    if (saved.payId) {
+      sb.rpc('order_payment', { p_order_id: saved.payId }).then(function (res) {
+        var pay = res.data && res.data[0];
+        if (!pay || pay.paid || (pay.pay_status !== 'pending' && pay.pay_status !== 'failed')) return;
+        $('done-hello').textContent = 'One more step, ' + saved.name + ': pay for your magnet';
+        if (pay.pay_url) { $('pay-link').href = pay.pay_url; $('pay-again').hidden = false; }
+        else squareCall('create', saved.payId).then(function (d) { if (d && d.url) { $('pay-link').href = d.url; $('pay-again').hidden = false; } }, function () {});
+      }, function () {});
+    }
+    return true;
+  }
+
   /* ---------- step 2: name ---------- */
   function goName() {
     if (!state.items.length) return;
@@ -973,6 +1073,8 @@
         $('done-text').textContent = plural(count, 'magnet') + ' for "' + name + '". It is on the staff page now, ready to print with everything else.';
       }
       if (STAFF) { state.lastSent = { id: orderId, no: orderNo, name: name, items: state.items.slice() }; resetPrint(); $('print-box').hidden = false; }
+      /* photo booth: keep their picture on this phone, for the Save button on the last page */
+      if (isBooth()) keepMake(orderId, state.items);
       state.items = []; state.orderId = null; state.tip = 0; state.tipChosen = false; state.addTo = null;
       await draftClear();
       if (online) {
@@ -1003,7 +1105,7 @@
     $('done-pay').textContent = why === 'cash' ? 'Pay with cash at the Sona Magnets table.'
       : 'The payment page did not open. Please pay at the Sona Magnets table.';
     $('done-text').textContent = (nowHas ? 'Order ' + orderNo + ' now has ' + plural(nowHas, 'magnet') + '. ' : '') +
-      'Tell us your name or order number ' + orderNo + '. We start making your magnets as soon as you have paid.';
+      (isBooth() ? 'Tell us your name.' : 'Tell us your name or order number ' + orderNo + '.') + ' We start making your magnets as soon as you have paid.';
     /* on an online-payment event they can still change their mind and pay on the phone */
     state.payingId = orderId;
     $('pay-phone').textContent = why === 'failed' ? 'Try paying on my phone again' : 'Pay on my phone instead';
@@ -1084,6 +1186,7 @@
     $('welcome').textContent = ev.welcome || (ev.kind === 'private' ? 'Your photos, made into magnets. Pick them up before the end of the event.' : 'Your photos, made into magnets in 10-15 minutes while you shop around.');
     var back = new URLSearchParams(location.search).get('paid');
     if (back && /^[0-9a-f-]{36}$/i.test(back)) { returnFromSquare(back); return; }
+    if (isBooth() && !new URLSearchParams(location.search).get('add') && await boothAlready()) return;
     if (ev.status !== 'live') { closed('Orders are closed', 'This event is not taking photo orders right now. Please ask us at the Sona Magnets table.'); return; }
     $('contact-wrap').hidden = !ev.ask_contact;
     if (ev.overlay_path) {

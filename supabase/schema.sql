@@ -71,3 +71,7 @@
 -- one slim row per order, rings when a full sheet is ready instead of on every order, and can tell every
 -- printed order it is ready in one tap. Staff ordering for a guest (/admin/order/<slug>) still uploads photos.
 alter table public.events add column if not exists booth boolean not null default false;
+-- Booth extras (page only, no database change): the last page has no order number (pickup is by name), no way to
+-- start another order, and a Save my photo button; a phone that already ordered sees that order instead of the
+-- camera for 12 hours (unless staff removed the order). Staff print full sheets: the bell rings only for a full
+-- sheet and its button prints it; a part sheet asks first.

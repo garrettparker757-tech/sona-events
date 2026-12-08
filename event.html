@@ -170,8 +170,15 @@
 
   <section class="card done" id="view-done" hidden>
     <p class="eyebrow" id="done-hello">You are all set!</p>
-    <p class="sub">Your order number is</p>
-    <p class="order-no" id="done-no"></p>
+    <div class="keepsake" id="keep" hidden>
+      <div class="keeppics" id="keep-pics"></div>
+      <button class="btn primary wide big" type="button" id="keep-save">Save my photo</button>
+      <p class="note" id="keep-msg" role="status"></p>
+    </div>
+    <div class="stack" id="done-nobox">
+      <p class="sub">Your order number is</p>
+      <p class="order-no" id="done-no"></p>
+    </div>
     <div class="totalbox" id="done-totalbox">
       <span>Your total</span>
       <strong id="done-total"></strong>
@@ -179,7 +186,7 @@
     </div>
     <div class="stack" id="pay-again" hidden>
       <a class="btn primary wide big" id="pay-link">Pay now</a>
-      <p class="note">Paying with cash instead? Bring it to the Sona Magnets table and tell us your order number. We start your magnets as soon as you have paid.</p>
+      <p class="note" id="pay-again-note">Paying with cash instead? Bring it to the Sona Magnets table and tell us your order number. We start your magnets as soon as you have paid.</p>
     </div>
     <p id="done-text"></p>
     <div class="stack" id="pay-phone-box" hidden>
