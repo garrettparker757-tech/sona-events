@@ -35,6 +35,46 @@
     <p class="track-line small" id="last-status" hidden aria-live="polite"></p>
   </section>
 
+  <!-- Photo booth events: step 1 is taking the photo right here -->
+  <section class="stack" id="view-booth" hidden>
+    <div class="card booth">
+      <p class="stepline" id="booth-step">Step 1 of 2</p>
+      <h2 id="booth-title" tabindex="-1">Say cheese!</h2>
+      <p id="booth-help">Line up your photo in the square. This is exactly how your magnet will look.</p>
+      <div class="boothframe" id="booth-frame">
+        <video id="booth-video" playsinline muted autoplay></video>
+        <canvas id="booth-ov" width="720" height="720" aria-hidden="true"></canvas>
+        <canvas id="booth-shot" width="720" height="720" role="img" aria-label="Your photo, as the front of your magnet" hidden></canvas>
+        <div class="boothstart" id="booth-start">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="18" width="52" height="36" rx="9"/><path d="M22 18l4-7h12l4 7"/><circle cx="32" cy="36" r="10"/></svg>
+          <button class="btn primary big" type="button" id="booth-on">Turn on the camera</button>
+        </div>
+        <i class="boothblink" id="booth-blink"></i>
+        <span class="boothtag" id="booth-tag" hidden>Your magnet</span>
+      </div>
+      <div class="boothbar" id="booth-live" hidden>
+        <button class="boothbtn" type="button" id="booth-flash" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L5 14h6l-1 8 8-12h-6z"/></svg><span id="booth-flash-text">Flash off</span>
+        </button>
+        <button class="shutter" type="button" id="booth-snap" aria-label="Take the photo"><i></i></button>
+        <button class="boothbtn" type="button" id="booth-flip">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8 8 0 0 1 14-3l2 2"/><path d="M20 4v4h-4"/><path d="M20 15a8 8 0 0 1-14 3l-2-2"/><path d="M4 20v-4h4"/></svg><span>Flip</span>
+        </button>
+      </div>
+      <div class="stack" id="booth-review" hidden>
+        <button class="btn primary wide big" type="button" id="booth-use">Love it! Use this photo</button>
+        <div class="zoomrow">
+          <button class="btn" type="button" id="booth-retake">Retake</button>
+          <button class="btn" type="button" id="booth-adjust">Adjust</button>
+        </div>
+      </div>
+      <label class="btn wide" for="booth-file" id="booth-native" hidden>Open my phone's camera instead</label>
+      <button class="btn wide" type="button" id="booth-back" hidden>Back to my photos</button>
+      <input class="visually-hidden" type="file" id="booth-file" accept="image/*" capture="user">
+      <p class="note" id="booth-msg" role="status"></p>
+    </div>
+  </section>
+
   <!-- Step 1: photos -->
   <section class="stack" id="view-photos" hidden>
     <div class="card addto" id="addto" hidden>
@@ -50,6 +90,7 @@
       <ul class="tiles" id="photos"></ul>
       <label class="btn primary wide big" for="file-input" id="add-label">Choose photos</label>
       <input class="visually-hidden" type="file" id="file-input" accept="image/*" multiple>
+      <button class="btn wide" type="button" id="booth-more" hidden>Take another photo</button>
       <p class="note" id="photo-msg" role="status"></p>
       <p class="note" id="draft-msg" role="status" hidden></p>
       <button class="btn small" type="button" id="draft-clear" hidden>Start over with no photos</button>
@@ -67,7 +108,11 @@
   <!-- Step 2: name and send -->
   <section class="stack" id="view-name" hidden>
     <form class="card" id="order-form" novalidate>
-      <p class="stepline">Step 2 of 3</p>
+      <p class="stepline" id="name-step">Step 2 of 3</p>
+      <div class="boothmini" id="booth-mini" hidden>
+        <canvas id="booth-mini-pic" width="240" height="240" role="img" aria-label="Your magnet"></canvas>
+        <p><strong>Looking good!</strong> This is your magnet. Last step: tell us who it is for.</p>
+      </div>
       <h2 id="name-title" tabindex="-1">What is your name?</h2>
       <label for="guest-name">We use this name when you pick up your magnets
         <input id="guest-name" type="text" maxlength="60" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" placeholder="Your first name">
@@ -205,6 +250,9 @@
     <button class="btn wide" type="button" id="editor-back" aria-label="Go back without saving these changes">Go back</button>
   </div>
 </div>
+
+<!-- Photo booth: the screen lights up white as a flash -->
+<div class="boothwhite" id="booth-white" hidden aria-hidden="true"></div>
 
 <!-- Sending -->
 <div class="backdrop" id="sending" hidden>

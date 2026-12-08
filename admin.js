@@ -6,7 +6,7 @@
   var VIEWS = ['view-loading', 'view-login', 'view-denied', 'view-events', 'view-event'];
   var state = {
     events: [], event: null, orders: [], sig: '', timer: null, blobs: new Map(), pending: null, busy: false,
-    known: null, wasHeld: {}, fresh: {}, unseen: 0, filter: 'todo', query: '', sound: false, audio: null, pics: new Map(), fixing: null,
+    known: null, wasHeld: {}, open: {}, fresh: {}, unseen: 0, filter: 'todo', query: '', sound: false, audio: null, pics: new Map(), fixing: null,
     kind: 'market', overlay: null, loadSeq: 0, channel: null, kick: null
   };
   var sb = null;
@@ -303,18 +303,31 @@
     /* the home screen app opens new tabs in a separate browser that is not signed in, so stay in the app */
     if (asApp()) $('own-order').removeAttribute('target'); else $('own-order').setAttribute('target', '_blank');
     /* the "How it works" sign matches how this event takes payment */
-    $('sign-how').href = '/sign.html?sign=how' + (ev.free ? '&pay=free' : ev.pay_online && ev.show_prices !== false ? '' : '&pay=table');
+    $('sign-how').href = '/sign.html?sign=how' + (ev.free || kindOf(ev) === 'private' ? '&pay=free' : ev.pay_online && ev.show_prices !== false ? '' : '&pay=table') + (ev.booth ? '&booth=1' : '');
     $('set-name').value = ev.name; $('set-max').value = ev.max_magnets;
     $('set-welcome').value = ev.welcome || ''; $('set-contact').checked = !!ev.ask_contact;
     $('set-free').checked = !!ev.free;
+    $('set-booth').checked = !!ev.booth; boothNote();
     $('set-prices').checked = ev.show_prices !== false;
     $('set-online').checked = !!ev.pay_online;
     $('set-tips').checked = ev.tips !== false;
     payControls();
     var special = kindOf(ev) === 'private';
     Array.prototype.forEach.call(document.querySelectorAll('#view-event .market-only'), function (b) { b.hidden = special; });
+    /* a photo booth at a special event still wants its "How it works" sign */
+    if (special && ev.booth) $('sign-how').hidden = false;
     $('st-unpaid').parentNode.hidden = !priced(); $('st-collected').parentNode.hidden = !priced();
   }
+  /* Photo booth events: everyone snaps one photo in the app, so staff deal with many one-magnet orders at once. */
+  function isBooth() { return !!(state.event && state.event.booth); }
+  function boothNote() {
+    var on = $('set-booth').checked, max = parseInt($('set-max').value, 10);
+    $('set-booth-note').hidden = !on;
+    $('set-booth-note').textContent = max === 1 ? 'Each guest takes one photo and gets one magnet.'
+      : 'Guests can take up to ' + (max || 'the allowed number of') + ' photos. One magnet each? Set "Magnets allowed per order" to 1.';
+  }
+  $('set-booth').addEventListener('change', boothNote);
+  $('set-max').addEventListener('input', boothNote);
   /* the payment boxes follow the Free and prices boxes as they are ticked, before saving */
   function payControls() {
     var free = $('set-free').checked, prices = !free && $('set-prices').checked;
@@ -407,7 +420,7 @@
     if (!(max >= 1 && max <= 100)) { note('settings-msg', 'Magnets per order must be between 1 and 100.', 'bad'); return; }
     var btn = $('settings-btn'); btn.disabled = true;
     var free = $('set-free').checked;
-    var res = await sb.from('events').update({ name: name, max_magnets: max, welcome: $('set-welcome').value.trim(), ask_contact: $('set-contact').checked, free: free,
+    var res = await sb.from('events').update({ name: name, max_magnets: max, welcome: $('set-welcome').value.trim(), ask_contact: $('set-contact').checked, free: free, booth: $('set-booth').checked,
       show_prices: free ? false : $('set-prices').checked, pay_online: free ? false : $('set-online').checked, tips: $('set-tips').checked }).eq('id', ev.id).select().single();
     btn.disabled = false;
     if (lostSession(res.error)) return;
@@ -522,12 +535,31 @@
     });
     return out.sort(function (a, b) { return b.mins - a.mins; });
   }
+  /* Photo booth: one magnet per guest, so printing waits for a sheet to fill. The reminder speaks up when a
+     full sheet is ready, or when a part sheet has waited long enough that it is kinder to print it. */
+  var BOOTH_WAIT = 8 * 60000;
+  function boothLate() {
+    var rows = waitingRows(), per = layout().per, n = tally(rows);
+    if (!n) return '';
+    if (tally(fullSheetRows(rows, per))) return 'A full sheet is ready to print' + (n > per ? ': ' + n + ' magnets are waiting.' : '.');
+    var now = Date.now(), oldest = 0;
+    rows.forEach(function (r) { var start = waitStart(r.order); if (start) oldest = Math.max(oldest, now - start); });
+    if (oldest < BOOTH_WAIT) return '';
+    return plural(n, 'magnet') + (n === 1 ? ' has' : ' have') + ' waited ' + Math.floor(oldest / 60000) + ' minutes. Print ' + (n === 1 ? 'it' : 'them') + ' now, or wait for ' + (per - n) + ' more to fill the sheet.';
+  }
   function checkLate() {
-    var late = lateOrders(), bar = $('late-bar');
-    if (!late.length) { bar.hidden = true; bar.classList.remove('float'); state.lastRemind = 0; return; }
-    var tag = function (x) { return state.partner && x.ev && x.ev.id === state.partner.event.id ? shortName(state.partner.event) + ' ' : ''; };
-    var first = late.slice(0, 3).map(function (x) { return tag(x) + '#' + x.order.order_no + ' ' + x.order.guest_name + ' (' + x.mins + ' min)'; }).join(', ');
-    $('late-text').textContent = (late.length === 1 ? 'Waiting to be printed: ' : late.length + ' orders waiting to be printed: ') + first + (late.length > 3 ? ', and ' + (late.length - 3) + ' more' : '') + '.';
+    var bar = $('late-bar');
+    if (isBooth()) {
+      var say = boothLate();
+      if (!say) { bar.hidden = true; bar.classList.remove('float'); state.lastRemind = 0; return; }
+      $('late-text').textContent = say;
+    } else {
+      var late = lateOrders();
+      if (!late.length) { bar.hidden = true; bar.classList.remove('float'); state.lastRemind = 0; return; }
+      var tag = function (x) { return state.partner && x.ev && x.ev.id === state.partner.event.id ? shortName(state.partner.event) + ' ' : ''; };
+      var first = late.slice(0, 3).map(function (x) { return tag(x) + '#' + x.order.order_no + ' ' + x.order.guest_name + ' (' + x.mins + ' min)'; }).join(', ');
+      $('late-text').textContent = (late.length === 1 ? 'Waiting to be printed: ' : late.length + ' orders waiting to be printed: ') + first + (late.length > 3 ? ', and ' + (late.length - 3) + ' more' : '') + '.';
+    }
     bar.hidden = false;
     if (Date.now() - state.lastRemind >= REMIND_EVERY) {
       state.lastRemind = Date.now();
@@ -588,7 +620,8 @@
     $('new-text').textContent = state.unseen === 1 ? last.text : state.unseen + ' updates. Latest: ' + last.text;
     $('new-bar').hidden = false;
     document.title = '(' + state.unseen + ') ' + (last.ready ? 'Ready to print' : 'New order') + ' | ' + TITLE;
-    if (items.some(function (x) { return x.ready; })) beep();
+    /* a booth gets dozens of single orders: the banner shows each one, and the bell rings when a sheet is full */
+    if (items.some(function (x) { return x.ready; }) && !isBooth()) beep();
   }
   $('new-ok').addEventListener('click', function () { clearNew(); state.fresh = {}; renderOrders(); });
 
@@ -928,7 +961,14 @@
       q ? 'No order matches "' + state.query + '".' :
       !state.orders.length ? 'No orders yet. They appear here within a few seconds of a guest sending one.' :
       state.filter === 'todo' ? 'Nothing left to do. Every order has been picked up.' : 'No orders have been picked up yet.';
+    /* photo booth: one tap tells every guest whose magnet is printed that it is ready */
+    var toTell = isBooth() ? state.orders.filter(function (o) { return o.status === 'printed' && !o.ready_at; }) : [];
+    $('booth-tools').hidden = !toTell.length;
+    $('booth-tools-text').textContent = toTell.length === 1 ? '1 printed magnet is made? Tell that guest it is ready.' : toTell.length + ' printed magnets are made? Tell those guests they are ready.';
+    $('ready-all').textContent = toTell.length === 1 ? 'Tell 1 guest' : 'Tell all ' + toTell.length + ' guests';
     shown.forEach(function (o) {
+      /* photo booth: dozens of one-magnet orders, so each is one slim row until More is tapped */
+      if (isBooth() && !state.open[o.id] && !awaitingPay(o)) { ul.appendChild(slimRow(o)); return; }
       var li = el('li', 'order' + (o.status === 'new' ? ' waiting' : '') + (state.fresh[o.id] ? ' fresh' : ''));
       var head = el('div', 'row between');
       var who = el('div', 'row');
@@ -1039,10 +1079,75 @@
         unpay.addEventListener('click', function () { setOrder(o, { paid_at: null, paid_amount: null }); });
         actions.appendChild(unpay);
       }
+      if (isBooth()) {
+        var less = el('button', 'btn small', 'Show less'); less.type = 'button';
+        less.addEventListener('click', function () { delete state.open[o.id]; renderOrders(); });
+        actions.appendChild(less);
+      }
       li.appendChild(actions);
       ul.appendChild(li);
     });
   }
+  /* One line per order for photo booth events: photo, number, name, where it stands, and the next step. */
+  function slimRow(o) {
+    var li = el('li', 'order slim' + (o.status === 'new' ? ' waiting' : '') + (state.fresh[o.id] ? ' fresh' : ''));
+    var printed = o.order_photos.some(function (p) { return p.printed_at; });
+    var count = o.order_photos.reduce(function (n, p) { return n + p.qty; }, 0), first = o.order_photos[0];
+    var t = el('button', 'thumb' + (printed ? ' printed' : '')); t.type = 'button';
+    t.title = 'Fix how this photo is framed'; t.setAttribute('aria-label', 'Fix photo for order ' + o.order_no);
+    var cv = document.createElement('canvas'); cv.width = cv.height = 132;
+    if (first) photoPic(first.path).then(function (pic) { drawFramed(cv, pic, framing(first), true); }).catch(function () { t.title = 'Photo could not load'; });
+    t.appendChild(cv);
+    if (count > 1) t.appendChild(el('span', null, 'x' + count));
+    if (first) t.addEventListener('click', function () { openFix(o, first); });
+    li.appendChild(t);
+    var mid = el('div', 'slimwho');
+    var who = el('div', 'row');
+    who.appendChild(el('span', 'no', '#' + o.order_no));
+    who.appendChild(el('strong', null, o.guest_name));
+    mid.appendChild(who);
+    var tags = el('div', 'row');
+    var busy = o.status === 'new' && o.order_photos.some(heldElsewhere);
+    if (o.status === 'done') tags.appendChild(el('span', 'chip done', 'Picked up'));
+    else if (o.ready_at) tags.appendChild(el('span', 'chip ready', 'Ready, guest told'));
+    else if (o.status === 'printed') tags.appendChild(el('span', 'chip printed', 'Printed'));
+    else tags.appendChild(el('span', 'chip ' + (busy ? 'held' : 'new'), busy ? 'Printing on another device' : printed ? 'Partly printed' : 'Waiting to print'));
+    if (priced() && !o.staff_made && !o.paid_at) tags.appendChild(el('span', 'chip unpaid', 'Not paid'));
+    if (o.note) tags.appendChild(el('span', 'chip online', 'Has a note'));
+    mid.appendChild(tags);
+    li.appendChild(mid);
+    var act = el('div', 'slimact');
+    if (o.status === 'printed' && !o.ready_at) {
+      var ready = el('button', 'btn small primary', 'Ready'); ready.type = 'button';
+      ready.title = "Tells the guest's phone their magnet is ready";
+      ready.addEventListener('click', function () { setOrder(o, { ready_at: new Date().toISOString() }); });
+      act.appendChild(ready);
+    }
+    /* one next step per row keeps the name readable on a phone; everything else is under the dots */
+    if (o.status === 'printed' && o.ready_at) {
+      var done = el('button', 'btn small primary', 'Picked up'); done.type = 'button';
+      done.addEventListener('click', function () { setOrder(o, { status: 'done' }); });
+      act.appendChild(done);
+    }
+    var more = el('button', 'btn small dots', '\u2022\u2022\u2022'); more.type = 'button';
+    more.title = 'More: print again, fix the photo, undo';
+    more.setAttribute('aria-label', 'More for order ' + o.order_no);
+    more.addEventListener('click', function () { state.open[o.id] = true; renderOrders(); });
+    act.appendChild(more);
+    li.appendChild(act);
+    return li;
+  }
+  $('ready-all').addEventListener('click', async function () {
+    var ids = state.orders.filter(function (o) { return o.status === 'printed' && !o.ready_at; }).map(function (o) { return o.id; });
+    if (!ids.length) return;
+    if (!window.confirm(ids.length === 1 ? 'Tell 1 guest their magnet is ready for pickup?' : 'Tell ' + ids.length + ' guests their magnets are ready for pickup? Their phones will show Ready.')) return;
+    var btn = this; btn.disabled = true;
+    var r = await sb.from('orders').update({ ready_at: new Date().toISOString() }).in('id', ids);
+    btn.disabled = false;
+    if (lostSession(r.error)) return;
+    if (r.error) { note('queue-msg', 'That did not save. Try again.', 'bad'); return; }
+    loadOrders();
+  });
   /* ---------- end-of-night summary ---------- */
   var printLog = [];
   async function loadPrintLog() {

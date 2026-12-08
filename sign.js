@@ -32,6 +32,11 @@
     });
   } else {
     document.title = 'How it works sign';
+    /* photo booth events: the photo is taken on the spot */
+    if (q.get('booth')) {
+      $('how-pick').textContent = 'Snap your photo';
+      $('how-pick-sub').textContent = 'Take it right on your phone. It becomes a 2 inch square magnet.';
+    }
     /* events that take payment online: guests pay on their phone, not at the table */
     if (q.get('pay') === 'free') {
       $('how-pay').textContent = 'Pick them up, free';

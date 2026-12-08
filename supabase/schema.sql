@@ -63,3 +63,11 @@
 -- staff tap Mark paid (paid_at). Guests who pay cash send the order from "Paying with cash?" and it waits the
 -- same way. Staff can still print one anyway (pay_status 'table'). Enforced on the staff page; free events
 -- and events without online payment never hold orders.
+
+-- Photo booth events (migration events_photo_booth): events.booth boolean not null default false, returned by
+-- get_event(slug) as "booth". On these events the order page opens its own camera (square frame with the
+-- event's overlay, flash, flip, retake, adjust) and guests cannot pick photos from their phone's library.
+-- With max_magnets = 1 the guest flow is two steps (photo, name) unless they pay online. The staff page shows
+-- one slim row per order, rings when a full sheet is ready instead of on every order, and can tell every
+-- printed order it is ready in one tap. Staff ordering for a guest (/admin/order/<slug>) still uploads photos.
+alter table public.events add column if not exists booth boolean not null default false;
