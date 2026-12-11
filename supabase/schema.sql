@@ -75,3 +75,5 @@ alter table public.events add column if not exists booth boolean not null defaul
 -- start another order, and a Save my photo button; a phone that already ordered sees that order instead of the
 -- camera for 12 hours (unless staff removed the order). Staff print full sheets: the bell rings only for a full
 -- sheet and its button prints it; a part sheet asks first.
+-- Booth events now ask first: "Take a photo now" (the in-page camera) or "Choose from my phone" (photo library).
+-- Still one photo per order when max_magnets = 1, one order per guest, no order numbers for guests.

@@ -323,8 +323,8 @@
   function boothNote() {
     var on = $('set-booth').checked, max = parseInt($('set-max').value, 10);
     $('set-booth-note').hidden = !on;
-    $('set-booth-note').textContent = max === 1 ? 'Each guest takes one photo and gets one magnet.'
-      : 'Guests can take up to ' + (max || 'the allowed number of') + ' photos. One magnet each? Set "Magnets allowed per order" to 1.';
+    $('set-booth-note').textContent = max === 1 ? 'Each guest adds one photo (taken on the spot or from their phone) and gets one magnet.'
+      : 'Guests can add up to ' + (max || 'the allowed number of') + ' photos. One magnet each? Set "Magnets allowed per order" to 1.';
   }
   $('set-booth').addEventListener('change', boothNote);
   $('set-max').addEventListener('input', boothNote);

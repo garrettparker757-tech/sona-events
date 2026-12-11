@@ -39,15 +39,16 @@
   <section class="stack" id="view-booth" hidden>
     <div class="card booth">
       <p class="stepline" id="booth-step">Step 1 of 2</p>
-      <h2 id="booth-title" tabindex="-1">Say cheese!</h2>
-      <p id="booth-help">Line up your photo in the square. This is exactly how your magnet will look.</p>
+      <h2 id="booth-title" tabindex="-1">Add your photo</h2>
+      <p id="booth-help">Take a new photo right here, or choose one that is already on your phone.</p>
       <div class="boothframe" id="booth-frame">
         <video id="booth-video" playsinline muted autoplay></video>
         <canvas id="booth-ov" width="720" height="720" aria-hidden="true"></canvas>
         <canvas id="booth-shot" width="720" height="720" role="img" aria-label="Your photo, as the front of your magnet" hidden></canvas>
         <div class="boothstart" id="booth-start">
           <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="18" width="52" height="36" rx="9"/><path d="M22 18l4-7h12l4 7"/><circle cx="32" cy="36" r="10"/></svg>
-          <button class="btn primary big" type="button" id="booth-on">Turn on the camera</button>
+          <button class="btn primary big" type="button" id="booth-on">Take a photo now</button>
+          <label class="btn big" for="booth-pick" id="booth-pick-label">Choose from my phone</label>
         </div>
         <i class="boothblink" id="booth-blink"></i>
         <span class="boothtag" id="booth-tag" hidden>Your magnet</span>
@@ -71,6 +72,7 @@
       <label class="btn wide" for="booth-file" id="booth-native" hidden>Open my phone's camera instead</label>
       <button class="btn wide" type="button" id="booth-back" hidden>Back to my photos</button>
       <input class="visually-hidden" type="file" id="booth-file" accept="image/*" capture="user">
+      <input class="visually-hidden" type="file" id="booth-pick" accept="image/*">
       <p class="note" id="booth-msg" role="status"></p>
     </div>
   </section>
@@ -90,7 +92,7 @@
       <ul class="tiles" id="photos"></ul>
       <label class="btn primary wide big" for="file-input" id="add-label">Choose photos</label>
       <input class="visually-hidden" type="file" id="file-input" accept="image/*" multiple>
-      <button class="btn wide" type="button" id="booth-more" hidden>Take another photo</button>
+      <button class="btn wide" type="button" id="booth-more" hidden>Add another photo</button>
       <p class="note" id="photo-msg" role="status"></p>
       <p class="note" id="draft-msg" role="status" hidden></p>
       <button class="btn small" type="button" id="draft-clear" hidden>Start over with no photos</button>
@@ -114,7 +116,7 @@
         <p><strong>Looking good!</strong> This is your magnet. Last step: tell us who it is for.</p>
       </div>
       <h2 id="name-title" tabindex="-1">What is your name?</h2>
-      <label for="guest-name">We use this name when you pick up your magnets
+      <label for="guest-name"><span id="name-label">We use this name when you pick up your magnets</span>
         <input id="guest-name" type="text" maxlength="60" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" placeholder="Your first name">
       </label>
       <label for="guest-contact" id="contact-wrap" hidden>Phone or email (optional)

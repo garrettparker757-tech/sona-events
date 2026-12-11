@@ -139,10 +139,11 @@
     if (p.ready) return { step: 3, line: 'Your magnets are ready!', sub: isBooth() ? 'Come to the Sona Magnets table and give us your name.' : 'Come to the Sona Magnets table and give us your name or order number ' + p.order_no + '.' };
     if (!p.paid && !p.printed && (p.pay_status === 'pending' || p.pay_status === 'failed'))
       return { step: 1, line: 'Waiting for your payment', sub: 'Pay on your phone or at the Sona Magnets table. Your magnets start once you have paid.' };
+    if (p.printed && boothSingle()) return { step: 2, line: 'Your magnet is being made', sub: 'We print, cut and press each one. This page shows Ready when it is done.' };
     if (p.printed) return { step: 2, line: 'Your magnets are being made', sub: 'We print, cut and press each one. This page shows Ready when they are done.' };
     var ahead = p.ahead_orders || 0;
     return { step: 1, line: ahead ? (ahead === 1 ? '1 order ahead of yours' : ahead + ' orders ahead of yours') : 'You are next in line',
-      sub: 'Keep this page open. It changes to Ready when your magnets are done.' };
+      sub: boothSingle() ? 'Keep this page open. It changes to Ready when your magnet is done.' : 'Keep this page open. It changes to Ready when your magnets are done.' };
   }
   function canAdd(p) { return !!p && p.status === 'new' && !p.printed && !p.paid && !p.ready && p.pay_status !== 'paid' && roomToAdd(); }
   /* no "add more" when the order already has as many magnets as the event allows, or orders are closed */
@@ -407,7 +408,7 @@
     if (cam) {
       $('file-input').disabled = true;
       $('booth-more').disabled = left <= 0;
-      $('booth-more').textContent = left <= 0 ? 'That is the most for one order' : state.items.length ? 'Take another photo' : 'Take a photo';
+      $('booth-more').textContent = left <= 0 ? 'That is the most for one order' : state.items.length ? 'Add another photo' : 'Add a photo';
       $('photos-title').textContent = 'Your photos';
       $('photo-help').textContent = state.items.length ? 'Each photo becomes one square magnet. Happy with them? Tap Next.' : 'Each photo becomes one square magnet. You can take up to ' + max + '.';
     }
@@ -574,11 +575,11 @@
   $('editor').addEventListener('click', function (e) { if (e.target === this) closeEditor(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && state.editing) closeEditor(); });
 
-  /* ---------- photo booth: guests take the photo right here ----------
-     On a photo booth event the camera is the only way in: no photos from the phone's library.
-     The live picture sits in the same square as the front of the magnet, with the event's overlay
-     on top, so what they line up is what gets made. After the photo: retake it, adjust it (the same
-     editor as everywhere else, overlay tools included), or use it. */
+  /* ---------- photo booth: one photo per guest, taken here or picked from the phone ----------
+     The first screen asks which: "Take a photo now" opens the camera in the same square as the front of
+     the magnet, with the event's overlay on top, so what they line up is what gets made. "Use a photo
+     from my phone" opens their photo library. Either way they then see their magnet and can retake or
+     change it, adjust it (the same editor as everywhere else, overlay tools included), or use it. */
   var booth = { stream: null, facing: 'user', mirror: true, flash: false, torch: false, busy: false, starting: false, failed: false, resume: false, shot: null };
   try { if (localStorage.getItem('sona-cam-facing') === 'environment') booth.facing = 'environment'; } catch (err) {}
   function isBooth() { return !!(state.event && state.event.booth && !STAFF); }
@@ -608,11 +609,13 @@
     $('booth-native').hidden = !(mode === 'start' && booth.failed);
     $('booth-back').hidden = mode === 'review' || boothSingle() || !state.items.length;
     $('booth-step').textContent = boothQuick() ? 'Step 1 of 2' : 'Step 1 of 3';
-    $('booth-title').textContent = mode === 'review' ? 'Love it?' : mode === 'live' ? 'Say cheese!' : 'Take your photo';
-    $('booth-help').textContent = mode === 'review' ? 'This is the front of your magnet, exactly as it will be made. Retake it as many times as you like.'
+    var snapped = !!(booth.shot && booth.shot.snapped);
+    $('booth-title').textContent = mode === 'review' ? 'Love it?' : mode === 'live' ? 'Say cheese!' : 'Add your photo';
+    $('booth-help').textContent = mode === 'review' ? 'This is the front of your magnet, exactly as it will be made. ' + (snapped ? 'Retake it as many times as you like.' : 'Tap Adjust to move it, zoom in, or fit the whole photo.')
       : mode === 'live' ? 'Line it up in the square. This is how your magnet will look.'
-      : 'Your photo becomes a 2 inch square magnet. Turn on your camera and take it right here.';
+      : 'Take a new photo right here, or choose one that is already on your phone. It becomes a 2 inch square magnet.';
     $('booth-use').textContent = boothSingle() ? 'Love it! Use this photo' : 'Use this photo';
+    $('booth-retake').textContent = snapped ? 'Retake' : 'New photo';
     /* keep the picture and its buttons on screen together, without scrolling */
     if (mode !== 'start') { try { $('booth-step').scrollIntoView({ block: 'start' }); } catch (err) {} }
   }
@@ -657,7 +660,6 @@
       v.srcObject = stream;
       try { await v.play(); } catch (err) {}
       booth.failed = false;
-      try { localStorage.setItem('sona-cam-ok', '1'); } catch (err) {}
       note('booth-msg', '');
       try {
         var cams = (await navigator.mediaDevices.enumerateDevices()).filter(function (d) { return d.kind === 'videoinput'; });
@@ -665,21 +667,17 @@
       } catch (err) {}
     } catch (err) {
       booth.failed = true; boothStop(); boothUi('start');
-      try { localStorage.removeItem('sona-cam-ok'); } catch (e2) {}
       var blocked = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
-      note('booth-msg', (blocked ? 'The camera is turned off for this page.' : 'The camera could not start on this page.') + ' Tap "Open my phone\'s camera instead" below, or ask us at the table.', 'bad');
+      note('booth-msg', (blocked ? 'The camera is turned off for this page.' : 'The camera could not start on this page.') + ' Tap "Open my phone\'s camera instead" below, or choose a photo from your phone.', 'bad');
     }
     booth.starting = false;
   }
-  /* go: start the camera now (a button was tapped). Otherwise it starts by itself only if it worked here before. */
+  /* The first booth screen: take a photo now, or use one from the phone. go: straight to the camera (Retake). */
   function boothLive(go) {
     booth.shot = null;
     show('view-booth', go ? 'booth-title' : undefined);
     boothUi('start');
-    if (!go) note('booth-msg', '');
-    var known = false;
-    try { known = localStorage.getItem('sona-cam-ok') === '1'; } catch (err) {}
-    if (go || known) boothStart();
+    if (go) boothStart(); else note('booth-msg', '');
   }
   function boothDraw() {
     var it = booth.shot;
@@ -694,13 +692,14 @@
     show('view-booth', 'booth-title');
     boothUi('review'); boothDraw();
   }
-  /* a photo from the camera here, or from the phone's own camera when this page cannot use it */
-  async function boothTake(file) {
+  /* a photo from the camera here (snapped), or one picked from the phone */
+  async function boothTake(file, snapped) {
     var photo = file ? await C.loadPhoto(file) : null;
-    if (!photo) { note('booth-msg', 'That photo did not work. Please try again.', 'bad'); return false; }
+    if (!photo) { note('booth-msg', snapped ? 'That photo did not work. Please try again.' : 'We could not open that photo. Please try a different one.', 'bad'); return false; }
     if (remaining() <= 0) { renderPhotos(); showPhotos(true); return false; }
     boothStop();
     var it = await addPhoto(photo);
+    it.snapped = !!snapped;
     note('booth-msg', ''); saveDraft();
     boothReview(it);
     return true;
@@ -728,7 +727,7 @@
       try { c.toBlob(resolve, 'image/jpeg', 0.92); } catch (err) { resolve(null); }
     });
     c.width = c.height = 0;
-    await boothTake(blob);
+    await boothTake(blob, true);
     booth.busy = false; $('booth-snap').disabled = false;
   }
   $('booth-on').addEventListener('click', function () { boothStart(); });
@@ -739,19 +738,25 @@
     try { localStorage.setItem('sona-cam-facing', booth.facing); } catch (err) {}
     boothStart();
   });
-  $('booth-file').addEventListener('change', function () { var f = this.files && this.files[0]; this.value = ''; if (f) boothTake(f); });
+  $('booth-file').addEventListener('change', function () { var f = this.files && this.files[0]; this.value = ''; if (f) boothTake(f, true); });
+  $('booth-pick').addEventListener('change', async function () {
+    var f = this.files && this.files[0]; this.value = '';
+    if (!f) return;
+    note('booth-msg', 'Getting your photo ready.');
+    await boothTake(f, false);
+  });
+  /* Retake goes straight back to the camera; a photo from the phone goes back to the two choices */
   $('booth-retake').addEventListener('click', function () {
-    var it = booth.shot; booth.shot = null;
+    var it = booth.shot, snapped = !!(it && it.snapped); booth.shot = null;
     if (it) { state.items = state.items.filter(function (x) { return x !== it; }); draftDropPhoto(it.id); saveDraft(); }
-    if (booth.failed) { boothLive(false); boothUi('start'); try { $('booth-file').click(); } catch (err) {} }
-    else boothLive(true);
+    boothLive(snapped && !booth.failed);
   });
   $('booth-adjust').addEventListener('click', function () { if (booth.shot) openEditor(booth.shot); });
   $('booth-use').addEventListener('click', function () {
     if (boothSingle()) { goName(); return; }
     renderPhotos(); show('view-photos', 'photos-title');
   });
-  $('booth-more').addEventListener('click', function () { if (remaining() > 0) boothLive(true); });
+  $('booth-more').addEventListener('click', function () { if (remaining() > 0) boothLive(false); });
   $('booth-back').addEventListener('click', function () { renderPhotos(); show('view-photos', 'photos-title'); });
   /* phones freeze a camera left running in the background: let it go, and pick it up again on return */
   document.addEventListener('visibilitychange', function () {
@@ -874,7 +879,8 @@
     if (single) { var mg = $('booth-mini-pic').getContext('2d'); mg.fillStyle = '#fff'; mg.fillRect(0, 0, 240, 240); mg.imageSmoothingQuality = 'high'; C.drawFront(mg, state.items[0], state.overlay, 240); }
     $('name-step').textContent = quick ? 'Step 2 of 2' : 'Step 2 of 3';
     $('to-check').textContent = quick ? 'Send my photo' : 'Next';
-    $('back-photos').textContent = single ? 'Retake or adjust my photo' : 'Add or change photos';
+    $('back-photos').textContent = single ? (state.items[0].snapped ? 'Retake or adjust my photo' : 'Change or adjust my photo') : 'Add or change photos';
+    $('name-label').textContent = single ? 'We call this name when your magnet is ready' : 'We use this name when you pick up your magnets';
     $('name-count').textContent = 'Your order: ' + plural(n, 'magnet');
     $('name-total').textContent = cost != null ? C.money(cost) : isFree() ? 'Free' : '';
     show('view-name', 'guest-name');
@@ -1183,7 +1189,8 @@
     state.event = ev;
     document.title = ev.name + ' | Sona Magnets';
     $('event-name').textContent = ev.name;
-    $('welcome').textContent = ev.welcome || (ev.kind === 'private' ? 'Your photos, made into magnets. Pick them up before the end of the event.' : 'Your photos, made into magnets in 10-15 minutes while you shop around.');
+    var one = !!ev.booth && !STAFF && ev.max_magnets === 1;
+    $('welcome').textContent = ev.welcome || (one ? (ev.kind === 'private' ? 'Your photo, made into a magnet. Pick it up before the end of the event.' : 'Your photo, made into a magnet in 10-15 minutes while you shop around.') : ev.kind === 'private' ? 'Your photos, made into magnets. Pick them up before the end of the event.' : 'Your photos, made into magnets in 10-15 minutes while you shop around.');
     var back = new URLSearchParams(location.search).get('paid');
     if (back && /^[0-9a-f-]{36}$/i.test(back)) { returnFromSquare(back); return; }
     if (isBooth() && !new URLSearchParams(location.search).get('add') && await boothAlready()) return;

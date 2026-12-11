@@ -354,7 +354,9 @@ body.signpage.embed .signbar { display: none; }
 .boothstart { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 16px; text-align: center;
   background-color: var(--teal-soft);
   background-image: radial-gradient(circle at 18% 22%, var(--pink) 0 9px, transparent 10px), radial-gradient(circle at 84% 16%, var(--sun) 0 7px, transparent 8px), radial-gradient(circle at 12% 82%, var(--sun) 0 6px, transparent 7px), radial-gradient(circle at 88% 80%, var(--pink) 0 10px, transparent 11px); }
-.boothstart svg { width: 84px; height: 84px; fill: var(--paper); stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+body.guest .boothstart .btn.big { width: 100%; max-width: 300px; padding-left: 10px; padding-right: 10px; font-size: clamp(1rem, 5vw, 1.25rem); }
+@media (max-width: 350px) { .boothstart { gap: 10px; padding: 10px; } .boothstart svg { display: none; } }
+.boothstart svg { width: 64px; height: 64px; fill: var(--paper); stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
 .boothstart svg circle { fill: var(--sun); }
 .boothblink { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #fff; opacity: 0; pointer-events: none; }
 .boothblink.go { animation: boothblink 0.35s ease-out; }
