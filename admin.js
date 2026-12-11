@@ -1454,11 +1454,43 @@
   $('fix-fill').addEventListener('click', function () { fixMode(false); });
   $('fix-fit').addEventListener('click', function () { fixMode(true); });
   function closeFix() { state.fixing = null; $('fix').hidden = true; }
+  /* reprinting uses the framing that is saved, so changes made here have to be saved first */
+  function fixKey(it) { return [it.zoom, it.cx, it.cy, !!it.fit, it.fz, it.fx, it.fy, it.os, it.ox, it.oy, !!it.ovOff].map(function (v) { return typeof v === 'number' ? v.toFixed(4) : String(v); }).join('|'); }
+  function fixUnsaved() {
+    var fx = state.fixing;
+    if (!fx || !fx.saved || fixKey(fx.item) === fx.saved) return false;
+    note('fix-reprint-note', 'You changed how this photo is framed. Tap Save first, then open it again to reprint.', 'bad');
+    return true;
+  }
+  $('fix-print').addEventListener('click', function () {
+    var fx = state.fixing; if (!fx || fixUnsaved()) return;
+    var order = fx.order, photo = fx.photo;
+    closeFix();
+    makeSheets('photo', order, photo);
+    var card = $('print-card'); if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  $('fix-requeue').addEventListener('click', async function () {
+    var fx = state.fixing; if (!fx || fixUnsaved()) return;
+    var order = fx.order, photo = fx.photo, btn = this;
+    btn.disabled = true;
+    var r = await sb.from('order_photos').update({ printed_at: null, claimed_at: null, claimed_by: null }).eq('id', photo.id);
+    btn.disabled = false;
+    if (lostSession(r.error)) return;
+    if (r.error) { note('fix-reprint-note', 'That did not save. Try again.', 'bad'); return; }
+    closeFix();
+    note('queue-msg', 'That photo from order #' + order.order_no + ' is back in the print queue. It prints with the next sheet.');
+    if (order.status !== 'new') setOrder(order, { status: 'new' }); else loadOrders();
+  });
   async function openFix(order, photo) {
     note('fix-msg', '');
     var all = order.order_photos, at = all.indexOf(photo);
     $('fix-who').textContent = 'Order #' + order.order_no + ' for ' + order.guest_name + (all.length > 1 ? ', photo ' + (at + 1) + ' of ' + all.length : '') + '.' +
-      (photo.printed_at ? ' Already printed, so print the order again after saving.' : '') + ' Each photo is stored the moment you save it.';
+      (photo.printed_at ? ' Already printed, so reprint it below after saving.' : '') + ' Each photo is stored the moment you save it.';
+    /* reprint just this one: a magnet that came out wrong does not need the whole order again */
+    $('fix-print').textContent = photo.printed_at ? 'Print 1 copy of this photo now' : 'Print just this photo now';
+    $('fix-requeue').hidden = !(photo.printed_at && order.status !== 'done');
+    $('fix-reprint-title').textContent = photo.printed_at ? 'Need this one again?' : 'Print only this one?';
+    note('fix-reprint-note', photo.printed_at ? 'Now: it prints by itself on a sheet.' + (order.status !== 'done' ? ' Next sheet: it waits and prints with other orders, which saves paper.' : '') : 'It prints by itself on a sheet, without waiting for the rest.');
     /* going through a big order: save this one and open the next without leaving the window */
     var more = at >= 0 && at < all.length - 1;
     $('fix-next').hidden = !more;
@@ -1468,6 +1500,7 @@
       var pic = await photoPic(photo.path), f = framing(photo);
       state.fixing = { order: order, photo: photo, item: { img: pic.img, iw: pic.iw, ih: pic.ih, zoom: f.zoom, cx: f.cx, cy: f.cy, fit: f.fit, fz: f.fz, fx: f.fx, fy: f.fy, os: f.os, ox: f.ox, oy: f.oy, ovOff: f.ovOff } };
       C.normalize(state.fixing.item); C.normalizeFit(state.fixing.item);
+      state.fixing.saved = fixKey(state.fixing.item);
       state.fixTarget = 'photo';
       $('fix').hidden = false;
       fixEditor.draw(); fixButtons();
@@ -1761,11 +1794,13 @@
     }
     $('ready').hidden = true;
   }
-  async function makeSheets(mode, order) {
+  async function makeSheets(mode, order, photo) {
     if (state.busy) return;
     if (!window.jspdf) { note('print-msg', 'The PDF tool did not load. Reload the page.', 'bad'); return; }
     var rows;
     if (mode === 'order') rows = order.order_photos.map(function (p) { return { order: order, photo: p }; });
+    /* one photo out of an order: a single replacement copy if it was printed before, else all its copies */
+    else if (mode === 'photo') { rows = [{ order: order, photo: photo.printed_at ? Object.assign({}, photo, { qty: 1 }) : photo }]; mode = 'order'; }
     else { rows = waitingRows(); if (mode === 'full') rows = fullSheetRows(rows, layout().per); }
     if (!rows.length) return;
     state.busy = true;

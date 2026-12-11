@@ -418,3 +418,7 @@ body.guest .boothstart .btn.big { width: 100%; max-width: 300px; padding-left: 1
 body.ringing::after { content: ''; position: fixed; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; z-index: 70; box-shadow: inset 0 0 0 14px var(--pink); animation: ringflash 0.65s steps(2, jump-none) 8; }
 @keyframes ringflash { 0% { box-shadow: inset 0 0 0 14px var(--pink); } 100% { box-shadow: inset 0 0 0 14px var(--sun); } }
 @media (prefers-reduced-motion: reduce) { body.ringing::after { animation: none; } }
+.reprint { border-top: 2px dashed var(--line); padding-top: 12px; margin-top: 4px; }
+.reprint h3 { margin: 0; font-size: 1.05rem; }
+/* the Fix screen sits above the floating reminder, so its buttons are never covered */
+#fix.backdrop { z-index: 80; }
