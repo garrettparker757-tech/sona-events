@@ -304,7 +304,7 @@
     if (asApp()) $('own-order').removeAttribute('target'); else $('own-order').setAttribute('target', '_blank');
     /* the "How it works" sign matches how this event takes payment */
     $('sign-how').href = '/sign.html?sign=how' + (ev.free || kindOf(ev) === 'private' ? '&pay=free' : ev.pay_online && ev.show_prices !== false ? '' : '&pay=table') + (ev.booth ? '&booth=1' : '');
-    $('set-name').value = ev.name; $('set-max').value = ev.max_magnets;
+    $('set-name').value = ev.name; $('set-max').value = ev.max_magnets; $('set-planned').value = ev.planned || '';
     $('set-welcome').value = ev.welcome || ''; $('set-contact').checked = !!ev.ask_contact;
     $('set-free').checked = !!ev.free;
     $('set-booth').checked = !!ev.booth; boothNote();
@@ -323,7 +323,7 @@
   function boothNote() {
     var on = $('set-booth').checked, max = parseInt($('set-max').value, 10);
     $('set-booth-note').hidden = !on;
-    $('set-booth-note').textContent = max === 1 ? 'Each guest adds one photo (taken on the spot or from their phone) and gets one magnet.'
+    $('set-booth-note').textContent = max === 1 ? 'Each guest adds one photo and says how many people are in it (up to 10), so everyone in the photo gets a magnet.'
       : 'Guests can add up to ' + (max || 'the allowed number of') + ' photos. One magnet each? Set "Magnets allowed per order" to 1.';
   }
   $('set-booth').addEventListener('change', boothNote);
@@ -420,7 +420,9 @@
     if (!(max >= 1 && max <= 100)) { note('settings-msg', 'Magnets per order must be between 1 and 100.', 'bad'); return; }
     var btn = $('settings-btn'); btn.disabled = true;
     var free = $('set-free').checked;
-    var res = await sb.from('events').update({ name: name, max_magnets: max, welcome: $('set-welcome').value.trim(), ask_contact: $('set-contact').checked, free: free, booth: $('set-booth').checked,
+    var planned = parseInt($('set-planned').value, 10);
+    planned = planned >= 1 ? Math.min(planned, 100000) : null;
+    var res = await sb.from('events').update({ name: name, max_magnets: max, planned: planned, welcome: $('set-welcome').value.trim(), ask_contact: $('set-contact').checked, free: free, booth: $('set-booth').checked,
       show_prices: free ? false : $('set-prices').checked, pay_online: free ? false : $('set-online').checked, tips: $('set-tips').checked }).eq('id', ev.id).select().single();
     btn.disabled = false;
     if (lostSession(res.error)) return;
@@ -485,6 +487,42 @@
     });
   }
   window.SonaReminderSound = playReminder;   /* for testing */
+  /* Photo booth, full sheet ready: a bright rising alarm, three times over, as loud as a phone will play it,
+     and then a voice saying what it is. It has to carry across a room at a party. */
+  function playSheetFull(ctx, t) {
+    var out = ctx.createGain(); out.gain.value = 2.4;
+    var comp = ctx.createDynamicsCompressor ? ctx.createDynamicsCompressor() : null;
+    if (comp) { comp.threshold.value = -22; comp.knee.value = 4; comp.ratio.value = 16; comp.attack.value = 0.001; comp.release.value = 0.12; out.connect(comp); comp.connect(ctx.destination); }
+    else { out.gain.value = 1; out.connect(ctx.destination); }
+    [0, 0.95, 1.9].forEach(function (rep) {
+      [[0, 1760, 0.2], [0.13, 2217.5, 0.2], [0.26, 2637, 0.2], [0.39, 3520, 0.5]].forEach(function (n) {
+        [['triangle', 1, 0.9], ['sine', 2, 0.35], ['square', 1, 0.12]].forEach(function (p) {
+          var o = ctx.createOscillator(), g = ctx.createGain(), at = t + rep + n[0];
+          o.type = p[0]; o.frequency.value = n[1] * p[1];
+          g.gain.setValueAtTime(0.0001, at);
+          g.gain.exponentialRampToValueAtTime(p[2], at + 0.004);
+          g.gain.exponentialRampToValueAtTime(0.0001, at + n[2]);
+          o.connect(g); g.connect(out); o.start(at); o.stop(at + n[2] + 0.05);
+        });
+      });
+    });
+  }
+  window.SonaSheetSound = playSheetFull;   /* for testing */
+  function say(text) {
+    try {
+      if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
+      var u = new SpeechSynthesisUtterance(text); u.volume = 1; u.rate = 0.95; u.lang = 'en-US';
+      window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
+    } catch (err) {}
+  }
+  function sheetAlarm() {
+    document.body.classList.remove('ringing'); void document.body.offsetWidth; document.body.classList.add('ringing');
+    setTimeout(function () { document.body.classList.remove('ringing'); }, 5200);
+    if (!state.sound) return;
+    buzz([400, 120, 400, 120, 400, 300, 400, 120, 400, 120, 400]);
+    if (state.audio) { try { playSheetFull(state.audio, state.audio.currentTime + 0.02); } catch (err) {} }
+    setTimeout(function () { say('Full sheet ready to print'); }, 3000);
+  }
   function buzz(pattern) { try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (err) {} }   /* Android only; iPhones do not let web pages vibrate */
   function beep() {
     if (!state.sound) return;
@@ -546,11 +584,14 @@
   function checkLate() {
     var bar = $('late-bar');
     if (isBooth()) {
-      var say = boothLate();
-      if (!say) { bar.hidden = true; bar.classList.remove('float'); state.lastRemind = 0; return; }
-      $('late-text').textContent = say;
+      var msg = boothLate();
+      document.title = msg ? 'PRINT NOW: full sheet | ' + TITLE : document.title.indexOf('PRINT NOW') === 0 ? TITLE : document.title;
+      if (!msg) { bar.hidden = true; bar.classList.remove('float'); state.lastRemind = 0; return; }
+      $('late-text').textContent = msg;
       $('late-ok').textContent = 'Print it now';
+      bar.classList.add('full');
     } else {
+      bar.classList.remove('full');
       $('late-ok').textContent = 'On it';
       var late = lateOrders();
       if (!late.length) { bar.hidden = true; bar.classList.remove('float'); state.lastRemind = 0; return; }
@@ -559,11 +600,13 @@
       $('late-text').textContent = (late.length === 1 ? 'Waiting to be printed: ' : late.length + ' orders waiting to be printed: ') + first + (late.length > 3 ? ', and ' + (late.length - 3) + ' more' : '') + '.';
     }
     bar.hidden = false;
-    if (Date.now() - state.lastRemind >= REMIND_EVERY) {
+    /* a full sheet at a booth rings again every 45 seconds until it is printed */
+    if (Date.now() - state.lastRemind >= (isBooth() ? 45000 : REMIND_EVERY)) {
       state.lastRemind = Date.now();
       /* float the reminder over the page so it is seen wherever staff are */
       bar.classList.add('float');
-      if (state.sound) {
+      if (isBooth()) sheetAlarm();
+      else if (state.sound) {
         buzz([250, 120, 250, 120, 250]);
         if (state.audio) { try { playReminder(state.audio, state.audio.currentTime + 0.02); } catch (err) {} }
       }
@@ -587,6 +630,12 @@
       /* iPhone: play even when the ring/silent switch is on silent */
       if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback';
     } catch (err) {}
+    /* the voice on the full-sheet alarm has to be started once by a tap before phones let it speak on its own */
+    try {
+      if (!state.voiceReady && window.speechSynthesis && window.SpeechSynthesisUtterance) {
+        var hush = new SpeechSynthesisUtterance(' '); hush.volume = 0; window.speechSynthesis.speak(hush); state.voiceReady = true;
+      }
+    } catch (err) {}
   }
   function renderSound() {
     $('sound-toggle').textContent = 'Sound for new orders: ' + (state.sound ? 'on' : 'off');
@@ -596,7 +645,8 @@
     state.sound = !state.sound;
     try { localStorage.setItem('sona-sound', state.sound ? '1' : '0'); } catch (err) {}
     renderSound();
-    if (state.sound) { armAudio(); beep(); }
+    /* turning sound on plays the alert you will hear: the full-sheet alarm at a photo booth, the cha-ching elsewhere */
+    if (state.sound) { armAudio(); if (isBooth()) sheetAlarm(); else beep(); }
   });
   try { state.sound = localStorage.getItem('sona-sound') === '1'; } catch (err) {}
   renderSound();
@@ -947,6 +997,7 @@
     $('st-printed').textContent = printedCount;
     renderSheetMeter();
     $('st-orders').textContent = state.orders.length;
+    renderPlan();
     $('st-done').textContent = doneCount;
     var unpaid = 0, collected = 0;
     state.orders.forEach(function (o) { if (o.paid_at) collected += Number(o.paid_amount) || 0; else if (!o.staff_made) unpaid++; });
@@ -994,6 +1045,7 @@
       var label = o.status === 'new' ? (held ? 'Waiting for payment' : 'Waiting to print') : o.status === 'printed' ? 'Printed' : 'Picked up';
       var busyElsewhere = o.status === 'new' && o.order_photos.some(heldElsewhere);
       if (!held || !money) meta.appendChild(el('span', 'chip ' + (busyElsewhere ? 'held' : o.status), busyElsewhere ? 'Printing on another device' : label));
+      if (state.over && state.over[o.id]) meta.appendChild(el('span', 'chip held', 'Over plan'));
       if (o.ready_at && o.status !== 'done') meta.appendChild(el('span', 'chip ready', 'Ready, guest told'));
       if (o.tip_amount > 0) meta.appendChild(el('span', 'chip paid', C.money(Number(o.tip_amount)) + ' tip'));
       head.appendChild(meta);
@@ -1025,7 +1077,7 @@
         var box = el('div', 'qty'), less = el('button', null, '\u2212'), out = el('output', null, String(p.qty)), more = el('button', null, '+');
         less.type = more.type = 'button';
         less.setAttribute('aria-label', 'One fewer copy for order ' + o.order_no); more.setAttribute('aria-label', 'One more copy for order ' + o.order_no);
-        less.disabled = p.qty <= 1; more.disabled = p.qty >= 30;
+        less.disabled = p.qty <= 1; more.disabled = p.qty >= 100;
         less.addEventListener('click', function () { setCopies(p, p.qty - 1); });
         more.addEventListener('click', function () { setCopies(p, p.qty + 1); });
         box.appendChild(less); box.appendChild(out); box.appendChild(more);
@@ -1109,6 +1161,26 @@
       ul.appendChild(li);
     });
   }
+  /* Magnets claimed against the number planned for the event. Nothing is blocked at the plan: this shows where
+     the cutoff was and how far past it you are, and orders past it carry an "Over plan" tag. */
+  function magnetsIn(o) { return o.order_photos.reduce(function (n, p) { return n + p.qty; }, 0); }
+  function renderPlan() {
+    var planned = state.event && state.event.planned, box = $('plan');
+    state.over = {};
+    box.hidden = !planned;
+    if (!planned) return;
+    var claimed = 0;
+    state.orders.slice().sort(function (a, b) { return a.order_no - b.order_no; }).forEach(function (o) {
+      claimed += magnetsIn(o);
+      if (claimed > planned) state.over[o.id] = true;
+    });
+    var over = claimed - planned;
+    box.className = 'planbar' + (over > 0 ? ' over' : over === 0 ? ' full' : '');
+    $('plan-fill').style.width = Math.min(100, Math.round(claimed / planned * 100)) + '%';
+    $('plan-text').textContent = over > 0 ? claimed + ' magnets claimed. That is ' + over + ' over your plan of ' + planned + '.'
+      : over === 0 ? 'All ' + planned + ' planned magnets are claimed. Anything more is extra.'
+      : claimed + ' of ' + planned + ' planned magnets claimed. ' + (-over) + ' to go.';
+  }
   /* One line per order for photo booth events: photo, number, name, where it stands, and the next step. */
   function slimRow(o) {
     var li = el('li', 'order slim' + (o.status === 'new' ? ' waiting' : '') + (state.fresh[o.id] ? ' fresh' : ''));
@@ -1135,6 +1207,7 @@
     else tags.appendChild(el('span', 'chip ' + (busy ? 'held' : 'new'), busy ? 'Printing on another device' : printed ? 'Partly printed' : 'Waiting to print'));
     if (priced() && !o.staff_made && !o.paid_at) tags.appendChild(el('span', 'chip unpaid', 'Not paid'));
     if (o.note) tags.appendChild(el('span', 'chip online', 'Has a note'));
+    if (state.over && state.over[o.id]) tags.appendChild(el('span', 'chip held', 'Over plan'));
     mid.appendChild(tags);
     li.appendChild(mid);
     var act = el('div', 'slimact');
@@ -1295,7 +1368,7 @@
   });
 
   async function setCopies(p, n) {
-    n = Math.max(1, Math.min(30, n));
+    n = Math.max(1, Math.min(100, n));   /* guests can pick up to 10; staff can go past that */
     var r = await sb.from('order_photos').update({ qty: n }).eq('id', p.id).is('printed_at', null);
     if (lostSession(r.error)) return;
     if (r.error) { note('queue-msg', 'That did not save. Try again.', 'bad'); return; }

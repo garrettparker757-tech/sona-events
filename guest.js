@@ -38,6 +38,8 @@
   function have() { return state.addTo ? state.addTo.have : 0; }
   function inOrder() { return have() + total(); }
   function remaining() { return state.event.max_magnets - inOrder(); }
+  /* photo booth, one photo per guest: a copy for everyone in the photo, up to this many (the server allows the same) */
+  var GROUP_MAX = 10;
   function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -135,15 +137,15 @@
   var tracking = { id: null, timer: null, wasReady: false, since: 0, compact: false };
   function progressText(p) {
     if (p.status === 'done') return { step: 3, line: 'Picked up. Enjoy your magnets!', sub: '' };
-    if (p.ready && isBooth() && state.event.max_magnets === 1) return { step: 3, line: 'Your magnet is ready!', sub: 'Come to the Sona Magnets table and give us your name.' };
+    if (p.ready && oneMagnet()) return { step: 3, line: 'Your magnet is ready!', sub: 'Come to the Sona Magnets table and give us your name.' };
     if (p.ready) return { step: 3, line: 'Your magnets are ready!', sub: isBooth() ? 'Come to the Sona Magnets table and give us your name.' : 'Come to the Sona Magnets table and give us your name or order number ' + p.order_no + '.' };
     if (!p.paid && !p.printed && (p.pay_status === 'pending' || p.pay_status === 'failed'))
       return { step: 1, line: 'Waiting for your payment', sub: 'Pay on your phone or at the Sona Magnets table. Your magnets start once you have paid.' };
-    if (p.printed && boothSingle()) return { step: 2, line: 'Your magnet is being made', sub: 'We print, cut and press each one. This page shows Ready when it is done.' };
+    if (p.printed && oneMagnet()) return { step: 2, line: 'Your magnet is being made', sub: 'We print, cut and press each one. This page shows Ready when it is done.' };
     if (p.printed) return { step: 2, line: 'Your magnets are being made', sub: 'We print, cut and press each one. This page shows Ready when they are done.' };
     var ahead = p.ahead_orders || 0;
     return { step: 1, line: ahead ? (ahead === 1 ? '1 order ahead of yours' : ahead + ' orders ahead of yours') : 'You are next in line',
-      sub: boothSingle() ? 'Keep this page open. It changes to Ready when your magnet is done.' : 'Keep this page open. It changes to Ready when your magnets are done.' };
+      sub: oneMagnet() ? 'Keep this page open. It changes to Ready when your magnet is done.' : 'Keep this page open. It changes to Ready when your magnets are done.' };
   }
   function canAdd(p) { return !!p && p.status === 'new' && !p.printed && !p.paid && !p.ready && p.pay_status !== 'paid' && roomToAdd(); }
   /* no "add more" when the order already has as many magnets as the event allows, or orders are closed */
@@ -587,13 +589,15 @@
   function boothSingle() { return isBooth() && state.event.max_magnets === 1 && !state.addTo; }
   /* ...and with nothing to pay on the phone, the name is the last step */
   function boothQuick() { return boothSingle() && !payOnline(); }
+  /* they ordered exactly one magnet at a one-photo booth: say "your magnet" */
+  function oneMagnet() { return isBooth() && state.event.max_magnets === 1 && (state.myCount || 1) === 1; }
   /* Where "your photos" lives: the usual list, or the camera on a booth event. */
   function showPhotos(focus) {
     if (isBooth() && !state.items.length) { boothLive(false); return; }
     if (boothSingle()) {
       /* one photo only: anything extra (say the limit changed since a saved draft) is let go */
       state.items.slice(1).forEach(function (x) { draftDropPhoto(x.id); });
-      state.items = state.items.slice(0, 1); state.items[0].qty = 1;
+      state.items = state.items.slice(0, 1); state.items[0].qty = Math.max(1, Math.min(GROUP_MAX, state.items[0].qty || 1));
       boothReview(state.items[0]); return;
     }
     show('view-photos', focus ? 'photos-title' : undefined);
@@ -845,7 +849,8 @@
     if (!failed && !p) { try { localStorage.removeItem(storeKey()); localStorage.removeItem(keepKey()); } catch (err) {} keep = null; return false; }
     $('done-hello').textContent = p && p.status === 'done' ? 'Enjoy your magnet, ' + saved.name + '!' : 'Your photo is in, ' + saved.name + '!';
     $('done-totalbox').hidden = true; $('pay-again').hidden = true; $('pay-phone-box').hidden = true;
-    $('done-text').textContent = 'It is one ' + (state.event.max_magnets === 1 ? 'magnet' : 'order') + ' per guest at this event, and yours is ' + (p && p.status === 'done' ? 'already picked up.' : 'on the way. ' + doneText(saved.count, false, true));
+    state.myCount = saved.count || 1;
+    $('done-text').textContent = 'It is one ' + (oneMagnet() ? 'magnet' : 'order') + ' per guest at this event, and yours is ' + (p && p.status === 'done' ? 'already picked up.' : 'on the way. ' + doneText(saved.count, false, true));
     $('last-order').hidden = true;
     show('view-done');
     track(saved.id);
@@ -864,7 +869,8 @@
   /* ---------- step 2: name ---------- */
   function goName() {
     if (!state.items.length) return;
-    var hint = state.event.show_prices === false ? '' : packHint(inOrder(), state.event.max_magnets);
+    var hint = state.event.show_prices === false ? '' : packHint(inOrder(), boothSingle() ? GROUP_MAX : state.event.max_magnets);
+    if (hint && boothSingle()) hint = '';   /* the people count is set on the next screen, so nothing to nudge here */
     if (hint) {
       $('deal').hidden = false; $('deal').textContent = hint; $('deal').className = 'deal stop';
       try { $('deal').scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (err) {}
@@ -880,11 +886,29 @@
     $('name-step').textContent = quick ? 'Step 2 of 2' : 'Step 2 of 3';
     $('to-check').textContent = quick ? 'Send my photo' : 'Next';
     $('back-photos').textContent = single ? (state.items[0].snapped ? 'Retake or adjust my photo' : 'Change or adjust my photo') : 'Add or change photos';
-    $('name-label').textContent = single ? 'We call this name when your magnet is ready' : 'We use this name when you pick up your magnets';
-    $('name-count').textContent = 'Your order: ' + plural(n, 'magnet');
-    $('name-total').textContent = cost != null ? C.money(cost) : isFree() ? 'Free' : '';
+    $('group-box').hidden = !single;
+    nameTotals();
     show('view-name', 'guest-name');
   }
+  /* the name step's count and total, which change with the number of people on a booth event */
+  function nameTotals() {
+    var n = inOrder(), cost = priceOf(n), single = boothSingle();
+    if (single) {
+      $('group-n').textContent = String(state.items[0].qty);
+      $('group-less').disabled = state.items[0].qty <= 1; $('group-more').disabled = state.items[0].qty >= GROUP_MAX;
+    }
+    $('name-label').textContent = !single ? 'We use this name when you pick up your magnets' : n === 1 ? 'We call this name when your magnet is ready' : 'We call this name when your magnets are ready';
+    $('name-count').textContent = 'Your order: ' + plural(n, 'magnet');
+    $('name-total').textContent = cost != null ? C.money(cost) : isFree() ? 'Free' : '';
+  }
+  function groupStep(by) {
+    if (!boothSingle() || !state.items.length) return;
+    var it = state.items[0];
+    it.qty = Math.max(1, Math.min(GROUP_MAX, it.qty + by));
+    nameTotals(); saveDraft();
+  }
+  $('group-less').addEventListener('click', function () { groupStep(-1); });
+  $('group-more').addEventListener('click', function () { groupStep(1); });
 
   /* ---------- step 3: one last look ---------- */
   function goCheck(e) {
@@ -892,7 +916,7 @@
     saveDraft();
     var name = $('guest-name').value.trim();
     if (!name) { note('form-msg', 'Please type your name so we know who to call.', 'bad'); $('guest-name').focus(); return; }
-    if (!state.items.length || (state.event.show_prices !== false && packHint(inOrder(), state.event.max_magnets))) { renderPhotos(); showPhotos(true); return; }
+    if (!state.items.length || (!boothSingle() && state.event.show_prices !== false && packHint(inOrder(), state.event.max_magnets))) { renderPhotos(); showPhotos(true); return; }
     var ul = $('proofs'), n = inOrder(), cost = priceOf(n), ratio = CFG.crop.photo / CFG.crop.face;
     ul.replaceChildren();
     state.items.forEach(function (it, idx) {
@@ -1080,6 +1104,7 @@
       }
       if (STAFF) { state.lastSent = { id: orderId, no: orderNo, name: name, items: state.items.slice() }; resetPrint(); $('print-box').hidden = false; }
       /* photo booth: keep their picture on this phone, for the Save button on the last page */
+      state.myCount = count;
       if (isBooth()) keepMake(orderId, state.items);
       state.items = []; state.orderId = null; state.tip = 0; state.tipChosen = false; state.addTo = null;
       await draftClear();

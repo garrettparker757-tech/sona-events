@@ -77,3 +77,9 @@ alter table public.events add column if not exists booth boolean not null defaul
 -- sheet and its button prints it; a part sheet asks first.
 -- Booth events now ask first: "Take a photo now" (the in-page camera) or "Choose from my phone" (photo library).
 -- Still one photo per order when max_magnets = 1, one order per guest, no order numbers for guests.
+-- Booth group copies and planned total (migration booth_group_copies_and_planned_total):
+--   On a booth event with max_magnets = 1 the guest says how many people are in the photo (1 to 10) and that
+--   many copies are ordered; submit_order allows up to 10 copies per photo on booth events. Staff can set more.
+--   events.planned (optional): magnets planned for the event. Nothing is blocked; the staff page shows claimed
+--   against the plan, how far over, and tags orders past the cutoff "Over plan".
+alter table public.events add column if not exists planned integer;
