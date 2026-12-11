@@ -48,7 +48,21 @@
       g.save();
       g.fillStyle = '#fff'; g.fillRect(x, y, size, size);
       g.beginPath(); g.rect(x, y, size, size); g.clip();
-      g.drawImage(it.img, x + size / 2 - fx * w, y + size / 2 - fy * h, w, h);
+      var dx = x + size / 2 - fx * w, dy = y + size / 2 - fy * h;
+      g.drawImage(it.img, dx, dy, w, h);
+      /* Where the photo runs edge to edge across the front, carry it on into the part that rolls over the
+         rim by mirroring its last sliver. The front stays exactly as the guest saw it; a magnet cut or
+         pressed a hair off-centre then shows a little more photo instead of a white line down one side.
+         (The sides with a white bar stay white.) */
+      var gl = dx - x, gr = x + size - (dx + w), gt = dy - y, gb = y + size - (dy + h), sw, sh;
+      if (s.w >= 1) {
+        if (gl > 0.25) { sw = gl / w * it.iw; g.save(); g.translate(dx, 0); g.scale(-1, 1); g.drawImage(it.img, 0, 0, sw, it.ih, 0, dy, gl, h); g.restore(); }
+        if (gr > 0.25) { sw = gr / w * it.iw; g.save(); g.translate(dx + w, 0); g.scale(-1, 1); g.drawImage(it.img, it.iw - sw, 0, sw, it.ih, -gr, dy, gr, h); g.restore(); }
+      }
+      if (s.h >= 1) {
+        if (gt > 0.25) { sh = gt / h * it.ih; g.save(); g.translate(0, dy); g.scale(1, -1); g.drawImage(it.img, 0, 0, it.iw, sh, dx, 0, w, gt); g.restore(); }
+        if (gb > 0.25) { sh = gb / h * it.ih; g.save(); g.translate(0, dy + h); g.scale(1, -1); g.drawImage(it.img, 0, it.ih - sh, it.iw, sh, dx, -gb, w, gb); g.restore(); }
+      }
       g.restore();
       return;
     }

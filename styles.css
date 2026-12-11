@@ -392,3 +392,4 @@ body.signpage.embed .signbar { display: none; }
 .keeppics img { width: min(240px, 62vw); height: auto; aspect-ratio: 1 / 1; display: block; border: 3px solid var(--ink); border-radius: 22px; background: var(--teal-soft); box-shadow: 0 5px 0 var(--ink), 10px -8px 0 -3px var(--pink), -10px 9px 0 -3px var(--sun); transform: rotate(-2deg); -webkit-touch-callout: default; user-select: auto; }
 .keeppics img:nth-child(even) { transform: rotate(2deg); }
 .done .stack#done-nobox { align-items: center; }
+.row.copies { justify-content: space-between; align-items: center; font-weight: 700; }

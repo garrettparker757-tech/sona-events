@@ -1016,6 +1016,22 @@
       });
       li.appendChild(thumbs);
       li.appendChild(el('p', 'note', 'Tap a photo to fix how it is framed.'));
+      /* extra copies, say a group that wants the same photo for everyone: set before it prints,
+         and the copies fill sheets with everything else */
+      if (o.status === 'new') o.order_photos.forEach(function (p, i) {
+        if (p.printed_at || heldElsewhere(p)) return;
+        var line = el('div', 'row copies');
+        line.appendChild(el('span', null, o.order_photos.length > 1 ? 'Copies of photo ' + (i + 1) : 'Copies of this photo'));
+        var box = el('div', 'qty'), less = el('button', null, '\u2212'), out = el('output', null, String(p.qty)), more = el('button', null, '+');
+        less.type = more.type = 'button';
+        less.setAttribute('aria-label', 'One fewer copy for order ' + o.order_no); more.setAttribute('aria-label', 'One more copy for order ' + o.order_no);
+        less.disabled = p.qty <= 1; more.disabled = p.qty >= 30;
+        less.addEventListener('click', function () { setCopies(p, p.qty - 1); });
+        more.addEventListener('click', function () { setCopies(p, p.qty + 1); });
+        box.appendChild(less); box.appendChild(out); box.appendChild(more);
+        line.appendChild(box);
+        li.appendChild(line);
+      });
 
       var actions = el('div', 'row');
       /* not paid: take the payment, print it anyway if a payment did not go through, or clear a no-show */
@@ -1278,6 +1294,13 @@
     note('staff-msg', r.error ? 'The password did not change. Try again.' : 'Password changed. Use it next time you sign in.', r.error ? 'bad' : 'good');
   });
 
+  async function setCopies(p, n) {
+    n = Math.max(1, Math.min(30, n));
+    var r = await sb.from('order_photos').update({ qty: n }).eq('id', p.id).is('printed_at', null);
+    if (lostSession(r.error)) return;
+    if (r.error) { note('queue-msg', 'That did not save. Try again.', 'bad'); return; }
+    loadOrders();
+  }
   async function removeUnpaid(o) {
     if (!window.confirm('Remove order #' + o.order_no + ' for ' + o.guest_name + '? They have not paid, and their photos will be deleted.')) return;
     if (o.paid_at || o.order_photos.some(function (p) { return p.printed_at; })) return;
