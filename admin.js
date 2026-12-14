@@ -764,8 +764,10 @@
     /* a hold on another device runs out with time, so redraw while any is showing */
     var holds = res.data.some(function (o) { return o.order_photos.some(function (p) { return !p.printed_at && p.claimed_at && p.claimed_by !== DEVICE; }); });
     if (sig !== state.sig || holds) { state.sig = sig; renderOrders(); }
-    note('queue-msg', 'In step with your other devices.');
+    /* a message about something staff just did stays up for a few seconds */
+    if (!(state.sayUntil > Date.now())) note('queue-msg', 'In step with your other devices.');
   }
+  function tell(text, kind) { state.sayUntil = Date.now() + 8000; note('queue-msg', text, kind); }
   /* ---------- two events sharing print sheets ----------
      Each event points at the other (print_with). The waiting magnets of the other event join this
      event's sheets, each printed with its own event's overlay (or none). */
@@ -1029,6 +1031,17 @@
       all.className = 'btn small';
       all.textContent = full ? 'Print everything, part sheet too (' + plural(waiting, 'magnet') + ')' : 'End of the event? Print ' + (waiting === 1 ? 'this 1' : 'these ' + waiting) + ' on a part sheet';
     }
+    /* simple layout: no queue but orders to get done? Print the part sheet as it is, or fill it first with + Sheet */
+    one.hidden = false;
+    if (simpleOn()) {
+      one.hidden = !full;
+      var spots = missing + (missing === 1 ? ' spot' : ' spots') + ' empty';
+      if (rest) {
+        all.className = 'btn' + (full ? ' small' : '');
+        all.textContent = full ? 'Print all ' + waiting + ' now (' + spots + ' on the last sheet)' : 'Print ' + (waiting === 1 ? 'this 1' : 'these ' + waiting) + ' now (' + spots + ')';
+      }
+      if (waiting && !full) $('sheet-text').textContent = waiting + ' of ' + per + ' on this sheet. Print it now, or fill the ' + (missing === 1 ? 'empty spot' : missing + ' empty spots') + ' first.';
+    }
   }
   function layout() { return Sheet.geometry(T); }
   function renderFilter() {
@@ -1043,7 +1056,7 @@
     state.open = {};
     if (state.filter !== 'todo') { state.filter = 'todo'; renderFilter(); }
     applyLayout(); renderOrders();
-    note('queue-msg', simple ? 'Old layout is back on this device.' : 'Simple layout is on.');
+    tell(simple ? 'Old layout is back on this device.' : 'Simple layout is on.');
   });
   $('go-setup').addEventListener('click', function () {
     var card = document.querySelector('#view-event .card.sign');
@@ -1262,7 +1275,7 @@
     var waiting = o.status === 'new', count = magnetsIn(o), first = o.order_photos[0], one = o.order_photos.length === 1;
     var partly = waiting && o.order_photos.some(function (p) { return p.printed_at; });
     var busy = waiting && o.order_photos.some(heldElsewhere);
-    var li = el('li', 'order slim simple' + (waiting ? ' waiting' : ''));
+    var li = el('li', 'order slim simple' + (waiting ? ' waiting' : ' two'));
     function open() { if (first) openFix(o, first); }
     var t = el('button', 'thumb' + (waiting ? '' : ' printed')); t.type = 'button';
     t.title = 'Open this order'; t.setAttribute('aria-label', 'Open the order for ' + o.guest_name);
@@ -1297,9 +1310,25 @@
       if (!waiting && one) makeSheets('photo', o, first); else makeSheets('order', o);
       toPrintCard();
     });
+    if (!waiting) {
+      var add = el('button', 'btn small', '+ Sheet'); add.type = 'button';
+      add.title = 'Puts this order on the next sheet, so it prints with the others';
+      add.setAttribute('aria-label', 'Add the order for ' + o.guest_name + ' to the next sheet');
+      add.addEventListener('click', function () { add.disabled = true; requeueOrder(o); });
+      act.appendChild(add);
+      go.textContent = 'Reprint now';
+    }
     act.appendChild(go);
     li.appendChild(act);
     return li;
+  }
+  /* A printed order goes back on the next sheet: every copy of it prints again with the others. */
+  async function requeueOrder(o) {
+    var r = await sb.from('order_photos').update({ printed_at: null, claimed_at: null, claimed_by: null }).eq('order_id', o.id);
+    if (lostSession(r.error)) return;
+    if (r.error) { note('queue-msg', 'That did not save. Try again.', 'bad'); renderOrders(); return; }
+    tell(o.guest_name + ' is on the next sheet.', 'good');
+    setOrder(o, { status: 'new' });
   }
   /* One line per order for photo booth events: photo, number, name, where it stands, and the next step. */
   function slimRow(o) {
@@ -1613,7 +1642,19 @@
     $('fix-copies-less').disabled = p.qty <= 1; $('fix-copies-more').disabled = p.qty >= 100;
     if (document.activeElement !== $('fix-name')) $('fix-name').value = o.guest_name;
     $('fix-remove').hidden = !!o.paid_at || o.order_photos.some(function (x) { return x.printed_at || heldElsewhere(x); });
+    $('fix-skip').hidden = o.status !== 'new' || o.order_photos.some(heldElsewhere);
   }
+  /* off the sheet without printing: for an order added back by mistake, or one already made another way */
+  $('fix-skip').addEventListener('click', async function () {
+    var fx = state.fixing; if (!fx) return;
+    var o = fx.order;
+    var r = await sb.from('order_photos').update({ printed_at: new Date().toISOString(), claimed_at: null, claimed_by: null }).eq('order_id', o.id);
+    if (lostSession(r.error)) { closeFix(); return; }
+    if (r.error) { note('fix-order-msg', 'That did not save. Try again.', 'bad'); return; }
+    closeFix();
+    tell(o.guest_name + ' is off the sheet and under Printed.', 'good');
+    setOrder(o, { status: 'printed' });
+  });
   async function fixCopies(by) {
     var fx = state.fixing; if (!fx || fx.copying) return;
     var n = Math.max(1, Math.min(100, fx.photo.qty + by)); if (n === fx.photo.qty) return;
@@ -1655,7 +1696,7 @@
     if (r.error) { note('fix-order-msg', 'That did not save. Try again.', 'bad'); return; }
     if (paths.length) sb.storage.from('uploads').remove(paths).then(function () {}, function () {});
     closeFix();
-    note('queue-msg', 'The order for ' + o.guest_name + ' was removed.');
+    tell('The order for ' + o.guest_name + ' was removed.');
     loadOrders();
   });
   async function openFix(order, photo) {
@@ -2130,7 +2171,7 @@
   $('print-one').addEventListener('click', function () { makeSheets('full'); });
   $('print-all').addEventListener('click', function () {
     /* photo booth: full sheets save the most paper, so a part sheet is a choice, not a slip of the finger */
-    if (isBooth()) {
+    if (isBooth() && !simpleOn()) {
       var per = layout().per, n = tally(waitingRows()), short = (per - n % per) % per;
       if (short && !window.confirm('This prints a sheet with ' + short + ' empty ' + (short === 1 ? 'space' : 'spaces') + '. Print it anyway? (Good for the last guests of the event.)')) return;
     }

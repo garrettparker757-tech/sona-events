@@ -456,3 +456,12 @@ body.ringing::after { content: ''; position: fixed; top: 0; right: 0; bottom: 0;
 .fixorder label { display: flex; flex-direction: column; gap: 4px; font-weight: 700; }
 @media (max-width: 820px) { .grid2.simple > .card.sign { order: 2; } }
 @media (min-width: 821px) { #go-setup { display: none; } }
+/* printed rows carry two buttons, so they sit under the name */
+.order.simple.two { grid-template-columns: 60px minmax(0, 1fr); row-gap: 6px; }
+.order.simple.two .thumb { grid-row: span 2; align-self: start; }
+.order.simple.two .slimact { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; }
+/* the one-sheet QR sign carries the step details too, so it uses more of the page and keeps air around the badge */
+.poster.withsteps { height: 9.9in; max-height: 9.9in; }
+.poster.withsteps .poster-one { margin: 0.1in 0 0.12in; }
+.poster.withsteps .poster-steps { grid-template-columns: 1fr 1.25fr 1fr; }
+.poster.withsteps .poster-qr { margin-bottom: 0.1in; }
