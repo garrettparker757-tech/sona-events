@@ -197,6 +197,15 @@
     var gl = 0, gr = 0, gt = 0, gb = 0;
     if (r.x <= fx + eps && r.x + r.w >= fx + r.F - eps) { gl = Math.max(0, r.x - x); gr = Math.max(0, x + size - (r.x + r.w)); }
     if (r.y <= fy + eps && r.y + r.h >= fy + r.F - eps) { gt = Math.max(0, r.y - y); gb = Math.max(0, y + size - (r.y + r.h)); }
+    /* A frame all the way round: first the whole frame again, a little bigger, into the rim only (outside the front),
+       so its outer border reaches the edge of the print. Plain drawImage, which every browser draws the same way;
+       the edge stretch below then sharpens the outermost line where the browser allows it. */
+    if (gl > 0 && gr > 0 && gt > 0 && gb > 0) {
+      var k = size / r.F, mx = x + size / 2, my = y + size / 2;
+      g.save(); g.beginPath(); g.rect(x, y, size, size); g.rect(fx + r.F, fy, -r.F, r.F); g.clip();
+      g.drawImage(ov.img, mx + (r.x - mx) * k, my + (r.y - my) * k, r.w * k, r.h * k);
+      g.restore();
+    }
     var e = Math.max(1, Math.min(3, Math.round(ov.iw / 500))), lap = 0.6;   /* how much of the edge to stretch, and a hair of overlap so no seam shows */
     function edge(sx, sy, sw, sh, dx, dy, dw, dh) { if (dw > 0.25 && dh > 0.25) g.drawImage(ov.img, sx, sy, sw, sh, dx, dy, dw, dh); }
     edge(0, 0, e, ov.ih, r.x - gl, r.y, gl + lap, r.h);

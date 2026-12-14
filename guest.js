@@ -315,7 +315,7 @@
       img = await C.workCopy(img);
       var qty = Math.max(1, Math.min(m.qty || 1, room)); room -= qty;
       state.items.push({ id: m.id, img: img, iw: img.naturalWidth, ih: img.naturalHeight, small: !!m.small, blob: blob, stored: true,
-        fit: !!m.fit, zoom: m.zoom || 1, cx: m.cx == null ? 0.5 : m.cx, cy: m.cy == null ? 0.5 : m.cy,
+        fit: !!m.fit && !isBooth(), zoom: m.zoom || 1, cx: m.cx == null ? 0.5 : m.cx, cy: m.cy == null ? 0.5 : m.cy,
         fz: m.fz || 1, fx: m.fx == null ? 0.5 : m.fx, fy: m.fy == null ? 0.5 : m.fy, os: m.os == null ? null : m.os, ox: m.ox == null ? null : m.ox, oy: m.oy == null ? null : m.oy, ovOff: !!m.ovOff, qty: qty, rev: 0, uploaded: m.uploaded || null });
       C.normalize(state.items[state.items.length - 1]); C.normalizeFit(state.items[state.items.length - 1]);
     }
@@ -383,7 +383,7 @@
       var adjust = el('button', 'btn small', 'Adjust photo'); adjust.type = 'button';
       adjust.addEventListener('click', function () { openEditor(it); });
       row.appendChild(adjust);
-      if (notSquare(it)) row.appendChild(fitButton(it, idx, renderPhotos));
+      if (notSquare(it) && !isBooth()) row.appendChild(fitButton(it, idx, renderPhotos));
       var remove = el('button', 'btn small', 'Remove'); remove.type = 'button';
       remove.setAttribute('aria-label', 'Remove photo ' + (idx + 1));
       remove.addEventListener('click', function () { state.items = state.items.filter(function (x) { return x !== it; }); draftDropPhoto(it.id); note('photo-msg', ''); renderPhotos(); });
@@ -528,6 +528,9 @@
   /* Fill crops the photo to the square. Fit keeps the whole photo and puts white around it. */
   function syncMode() {
     var it = state.editing; if (!it) return;
+    /* photo booth: every photo fills the frame, never a whole photo with white around it */
+    if (isBooth() && it.fit) it.fit = false;
+    $('mode-fill').parentNode.hidden = isBooth();
     $('mode-fill').setAttribute('aria-pressed', String(!it.fit));
     $('mode-fit').setAttribute('aria-pressed', String(!!it.fit));
     /* a fitted photo zooms too, as far as the point where its white bars are gone */
@@ -643,7 +646,7 @@
     $('booth-step').textContent = boothQuick() ? 'Step 1 of 2' : 'Step 1 of 3';
     var snapped = !!(booth.shot && booth.shot.snapped);
     $('booth-title').textContent = mode === 'review' ? 'Love it?' : mode === 'live' ? 'Say cheese!' : 'Add your photo';
-    $('booth-help').textContent = mode === 'review' ? 'This is the front of your magnet, exactly as it will be made. ' + (snapped ? 'Retake it as many times as you like.' : 'Tap Adjust to move it, zoom in, or fit the whole photo.')
+    $('booth-help').textContent = mode === 'review' ? 'This is the front of your magnet, exactly as it will be made. ' + (snapped ? 'Retake it as many times as you like.' : 'Tap Adjust to move it or zoom in.')
       : mode === 'live' ? 'Line it up in the square. This is how your magnet will look.'
       : 'Take a new photo right here, or choose one that is already on your phone. It becomes a 2 inch square magnet.';
     $('booth-use').textContent = boothSingle() ? 'Love it! Use this photo' : 'Use this photo';
@@ -994,7 +997,7 @@
       var fix = el('button', 'btn small', 'Adjust'); fix.type = 'button';
       fix.addEventListener('click', function () { state.returnToCheck = true; openEditor(it); });
       li.appendChild(fix);
-      if (notSquare(it)) li.appendChild(fitButton(it, idx, goCheck));
+      if (notSquare(it) && !isBooth()) li.appendChild(fitButton(it, idx, goCheck));
       ul.appendChild(li);
     });
     $('summary').textContent = state.addTo
@@ -1099,7 +1102,7 @@
       var res = null;
       for (var attempt = 0; attempt < 3; attempt++) {
         var photos = state.items.map(function (x) {
-          var row = { path: x.uploaded, qty: x.qty, zoom: x.zoom, cx: x.cx, cy: x.cy, fit: !!x.fit, fit_zoom: x.fz || 1, fit_x: x.fx == null ? 0.5 : x.fx, fit_y: x.fy == null ? 0.5 : x.fy };
+          var row = { path: x.uploaded, qty: x.qty, zoom: x.zoom, cx: x.cx, cy: x.cy, fit: !!x.fit && !isBooth(), fit_zoom: x.fz || 1, fit_x: x.fx == null ? 0.5 : x.fx, fit_y: x.fy == null ? 0.5 : x.fy };
           if (ovLocked()) unlockedBits(x);
           if (state.overlay && x.ovOff) row.ov_off = true;
           else if (state.overlay && x.os != null && isFinite(x.os)) { row.ov_scale = x.os; row.ov_x = x.ox == null ? 0.5 : x.ox; row.ov_y = x.oy == null ? 0.5 : x.oy; }
