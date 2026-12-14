@@ -15,16 +15,15 @@
     $('poster-event').textContent = name;
     $('poster-qr-sub').textContent = special ? 'Pick them up before the end of the event.' : 'Made in 10-15 minutes while you shop around.';
     $('poster-step3').textContent = special ? 'Pick up before you leave' : 'Ready in 10-15 minutes';
-    /* one photo per guest at a photo booth: say it loud, in place of the line under the title */
+    /* photo booth signs: no count of how many magnets a guest gets */
     if (one) {
       $('poster-qr-title').textContent = 'Scan me for a photo magnet!';
-      $('poster-qr-sub').hidden = true; $('poster-qr-one').hidden = false;
       $('poster-step2').textContent = 'Add your photo';
       $('poster-step3').textContent = special ? 'Pick up before you leave' : 'Ready in 10-15 minutes';
       /* everything from the How it works sign, so this one sheet is all a guest needs */
       poster.classList.add('withsteps');
       [['poster-step1-sub', 'Point your phone camera at the code above.'],
-       ['poster-step2-sub', 'Take one now or choose one from your phone. Group photo? Each person in it can get 1.'],
+       ['poster-step2-sub', 'Take one now or choose one from your phone. Group photo? Everyone in it can get a magnet.'],
        ['poster-step3-sub', special ? 'At the Sona Magnets table.' : 'Come back and pick it up at our table.']].forEach(function (x) { $(x[0]).textContent = x[1]; $(x[0]).hidden = false; });
     }
     if (!slug) $('sign-msg').textContent = 'This sign needs an event. Go back to the staff page, open the event, and press Open QR sign to print.';
@@ -51,8 +50,7 @@
     }
     if (one) {
       $('how-title').textContent = 'Your photo, made into a magnet';
-      $('how-sub').hidden = true; $('how-one').hidden = false;
-      $('how-pick-sub').textContent = 'Take one now or choose one from your phone. Group photo? Each person in it can get 1.';
+      $('how-pick-sub').textContent = 'Take one now or choose one from your phone. Group photo? Everyone in it can get a magnet.';
       $('how-pickup').textContent = 'Pick up your magnet';
       $('how-pickup-sub').textContent = special ? 'At the Sona Magnets table, before the end of the event.' : 'Come back in 10-15 minutes and pick it up at our table.';
     }

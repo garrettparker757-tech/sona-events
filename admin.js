@@ -307,7 +307,7 @@
     applyLayout();
     /* the "How it works" sign matches how this event takes payment */
     $('sign-how').href = '/sign.html?sign=how' + (ev.free || kindOf(ev) === 'private' ? '&pay=free' : ev.pay_online && ev.show_prices !== false ? '' : '&pay=table') + (ev.booth ? '&booth=1' : '') + (onePer(ev) ? '&one=1' : '') + (ev.kind === 'private' ? '&kind=private' : '');
-    $('set-name').value = ev.name; $('set-max').value = ev.max_magnets; $('set-planned').value = ev.planned || '';
+    $('set-name').value = ev.name; $('set-max').value = ev.max_magnets; $('set-planned').value = ev.planned || ''; $('set-perphone').value = ev.per_phone || 1;
     $('set-welcome').value = ev.welcome || ''; $('set-contact').checked = !!ev.ask_contact;
     $('set-free').checked = !!ev.free;
     $('set-booth').checked = !!ev.booth; boothNote();
@@ -444,7 +444,8 @@
     var free = $('set-free').checked;
     var planned = parseInt($('set-planned').value, 10);
     planned = planned >= 1 ? Math.min(planned, 100000) : null;
-    var res = await sb.from('events').update({ name: name, max_magnets: max, planned: planned, welcome: $('set-welcome').value.trim(), ask_contact: $('set-contact').checked, free: free, booth: $('set-booth').checked, overlay_locked: $('set-ovlock').checked,
+    var perPhone = Math.max(1, Math.min(10, parseInt($('set-perphone').value, 10) || 1));
+    var res = await sb.from('events').update({ name: name, max_magnets: max, planned: planned, per_phone: perPhone, welcome: $('set-welcome').value.trim(), ask_contact: $('set-contact').checked, free: free, booth: $('set-booth').checked, overlay_locked: $('set-ovlock').checked,
       show_prices: free ? false : $('set-prices').checked, pay_online: free ? false : $('set-online').checked, tips: $('set-tips').checked }).eq('id', ev.id).select().single();
     btn.disabled = false;
     if (lostSession(res.error)) return;

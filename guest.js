@@ -817,6 +817,7 @@
   function boothDone() {
     var on = isBooth();
     $('done-nobox').hidden = on;
+    $('another-box').hidden = !(on && canAnother());
     if (on) { $('again').hidden = true; $('add-more').hidden = true; $('pay-again-note').textContent = 'Paying with cash instead? Bring it to the Sona Magnets table and tell us your name. We start your magnet as soon as you have paid.'; }
     var k = on ? keepLoad() : null, box = $('keep-pics');
     $('keep').hidden = !k;
@@ -854,6 +855,24 @@
     } catch (err) {}
     note('keep-msg', 'Look in your downloads. Or press and hold the picture, then tap Save to Photos (or Download image).');
   });
+  /* Photo booth: each phone may make up to per_phone magnets (one order each). Extra ones are offered only while
+     the event is under its planned total, so everyone can still get a first one. */
+  function phoneKey() { return 'sona-phone-' + slug; }
+  function phoneSent() {
+    var day = 12 * 3600 * 1000;
+    try { var d = JSON.parse(localStorage.getItem(phoneKey()) || 'null'); if (d && Date.now() - d.at < day) return d.n || 0; } catch (err) {}
+    /* a phone that ordered before this count existed */
+    try { var s = JSON.parse(localStorage.getItem(storeKey()) || 'null'); if (s && s.id && Date.now() - s.at < day) return 1; } catch (err) {}
+    return 0;
+  }
+  function phoneSet(n) { try { localStorage.setItem(phoneKey(), JSON.stringify({ n: Math.max(0, n), at: Date.now() })); } catch (err) {} }
+  function perPhone() { return (state.event && state.event.per_phone) || 1; }
+  function extrasGone() { var ev = state.event; return !!(ev && ev.planned && (ev.claimed || 0) >= ev.planned); }
+  function canAnother() { return isBooth() && perPhone() > 1 && phoneSent() >= 1 && phoneSent() < perPhone() && !extrasGone(); }
+  $('another').addEventListener('click', function () {
+    try { sessionStorage.setItem('sona-another-' + slug, '1'); } catch (err) {}
+    location.reload();
+  });
   /* One order per guest: coming back to the page shows the order they already sent, not the camera. */
   async function boothAlready() {
     var saved = null;
@@ -865,11 +884,12 @@
       if (r.error) failed = true; else p = r.data && r.data[0];
     } catch (err) { failed = true; }
     /* the order is gone (staff removed it): they may take a new photo */
-    if (!failed && !p) { try { localStorage.removeItem(storeKey()); localStorage.removeItem(keepKey()); } catch (err) {} keep = null; return false; }
+    if (!failed && !p) { var had = phoneSent(); try { localStorage.removeItem(storeKey()); localStorage.removeItem(keepKey()); } catch (err) {} keep = null; phoneSet(had - 1); return false; }
     $('done-hello').textContent = p && p.status === 'done' ? 'Enjoy your magnet, ' + saved.name + '!' : 'Your photo is in, ' + saved.name + '!';
     $('done-totalbox').hidden = true; $('pay-again').hidden = true; $('pay-phone-box').hidden = true;
     state.myCount = saved.count || 1;
-    $('done-text').textContent = 'It is one ' + (oneMagnet() ? 'magnet' : 'order') + ' per guest at this event, and yours is ' + (p && p.status === 'done' ? 'already picked up.' : 'on the way. ' + doneText(saved.count, false, true));
+    /* no talk of how many a guest may have: just where their magnet is */
+    $('done-text').textContent = p && p.status === 'done' ? 'Your magnet is already picked up.' : 'Your magnet is on the way. ' + doneText(saved.count, false, true);
     $('last-order').hidden = true;
     show('view-done');
     track(saved.id);
@@ -1116,6 +1136,7 @@
           if (ps.data && ps.data[0] && ps.data[0].pay_status === 'pending') online = true;
         } catch (err) {}
       }
+      if (!STAFF && isBooth()) { phoneSet(phoneSent() + 1); state.event.claimed = (state.event.claimed || 0) + count; }
       if (!STAFF) try { localStorage.setItem(storeKey(), JSON.stringify({ no: orderNo, id: orderId, name: name, count: count, at: Date.now(), payId: online || (cash && payOnline()) ? orderId : null })); } catch (err) {}
       if (!STAFF && !online) track(orderId);
       if (STAFF) {
@@ -1234,11 +1255,14 @@
     state.event = ev;
     document.title = ev.name + ' | Sona Magnets';
     $('event-name').textContent = ev.name;
-    var one = !!ev.booth && !STAFF && ev.max_magnets === 1;
-    $('welcome').textContent = ev.welcome || (one ? (ev.kind === 'private' ? 'Your photo, made into a magnet. 1 magnet per person, ready before the end of the event.' : 'Your photo, made into a magnet in 10-15 minutes. 1 magnet per person.') : ev.kind === 'private' ? 'Your photos, made into magnets. Pick them up before the end of the event.' : 'Your photos, made into magnets in 10-15 minutes while you shop around.');
+    var one = !!ev.booth && !STAFF && ev.max_magnets === 1 && (ev.per_phone || 1) <= 1;
+    $('welcome').textContent = ev.welcome || (one || ev.booth ? (ev.kind === 'private' ? 'Your photo, made into a magnet. Ready before the end of the event.' : 'Your photo, made into a magnet in 10-15 minutes.') : ev.kind === 'private' ? 'Your photos, made into magnets. Pick them up before the end of the event.' : 'Your photos, made into magnets in 10-15 minutes while you shop around.');
     var back = new URLSearchParams(location.search).get('paid');
     if (back && /^[0-9a-f-]{36}$/i.test(back)) { returnFromSquare(back); return; }
-    if (isBooth() && !new URLSearchParams(location.search).get('add') && await boothAlready()) return;
+    var another = false;
+    try { another = sessionStorage.getItem('sona-another-' + slug) === '1'; sessionStorage.removeItem('sona-another-' + slug); } catch (err) {}
+    another = another && canAnother();
+    if (isBooth() && !another && !new URLSearchParams(location.search).get('add') && await boothAlready()) return;
     if (ev.status !== 'live') { closed('Orders are closed', 'This event is not taking photo orders right now. Please ask us at the Sona Magnets table.'); return; }
     $('contact-wrap').hidden = !ev.ask_contact;
     if (ev.overlay_path) {
@@ -1246,6 +1270,8 @@
       if (pic) state.overlay = { img: pic.img, iw: pic.iw, ih: pic.ih, scale: Number(ev.overlay_scale) || 1, cx: ev.overlay_x == null ? 0.5 : Number(ev.overlay_x), cy: ev.overlay_y == null ? 0.5 : Number(ev.overlay_y) };
     }
     await draftRestore();
+    /* making another magnet: they already gave their name */
+    if (another) try { var last = JSON.parse(localStorage.getItem(storeKey()) || 'null'); if (last && last.name && !$('guest-name').value) $('guest-name').value = last.name; } catch (err) {}
     var addId = new URLSearchParams(location.search).get('add');
     if (addId) {
       try { history.replaceState(null, '', location.pathname); } catch (err) {}

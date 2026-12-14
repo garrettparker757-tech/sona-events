@@ -98,3 +98,9 @@ alter table public.events add column if not exists overlay_locked boolean not nu
 -- The staff page's "magnets claimed" counter counts only orders created at or after it, so test
 -- orders sent before the event stop counting. Set by "Reset count to 0", cleared by "Count all orders again".
 alter table public.events add column if not exists plan_from timestamptz;
+
+-- 2026-12-14 events_booth_per_phone: events.per_phone (1-10, default 1). On photo booth events a phone may make
+-- this many magnets (one order each); after each one the guest sees "Make another magnet" while under the limit
+-- and while the event is under its planned total (a first magnet is always allowed). Counted on the phone.
+-- get_event now also returns per_phone, planned and claimed (magnets since plan_from).
+alter table public.events add column if not exists per_phone integer not null default 1;
