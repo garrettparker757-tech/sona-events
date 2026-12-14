@@ -1262,6 +1262,7 @@
     var planned = state.event && state.event.planned, box = $('plan');
     state.over = {};
     box.hidden = !planned;
+    $('claimed-line').hidden = !planned;
     if (!planned) return;
     var claimed = 0, from = state.event.plan_from ? when(state.event.plan_from) : 0;
     /* after a reset, only orders sent since then count (test orders before it do not) */
@@ -1274,6 +1275,13 @@
     });
     var over = claimed - planned;
     box.className = 'planbar' + (over > 0 ? ' over' : over === 0 ? ' full' : '');
+    /* the same count, big, at the top of the orders */
+    var line = $('claimed-line');
+    line.hidden = false;
+    line.className = 'claimedline' + (over > 0 ? ' over' : '');
+    $('claimed-num').textContent = String(claimed);
+    $('claimed-of').textContent = over > 0 ? 'magnets claimed: ' + over + ' over the plan of ' + planned : 'of ' + planned + ' magnets claimed';
+    $('claimed-sub').textContent = (over > 0 ? 'Every one past ' + planned + ' is extra. ' : (planned - claimed) + ' to go. ') + (from ? 'Counting since ' + new Date(from).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.' : 'Counting every order.');
     $('plan-fill').style.width = Math.min(100, Math.round(claimed / planned * 100)) + '%';
     $('plan-text').textContent = over > 0 ? claimed + ' magnets claimed. That is ' + over + ' over your plan of ' + planned + '.'
       : over === 0 ? 'All ' + planned + ' planned magnets are claimed. Anything more is extra.'
