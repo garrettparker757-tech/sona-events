@@ -41,6 +41,11 @@
       <p class="stepline" id="booth-step">Step 1 of 2</p>
       <h2 id="booth-title" tabindex="-1">Add your photo</h2>
       <p id="booth-help">Take a new photo right here, or choose one that is already on your phone.</p>
+      <!-- above the square, so it is on screen on every phone: switch between the camera and a photo from the phone -->
+      <div class="boothswitch" id="booth-switch" hidden>
+        <label class="btn" for="booth-pick" id="booth-sw-pick"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg>Choose from my phone instead</label>
+        <button class="btn" type="button" id="booth-sw-cam"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M8 7l2-3h4l2 3"/><circle cx="12" cy="13.5" r="3.5"/></svg>Take a photo now instead</button>
+      </div>
       <div class="boothframe" id="booth-frame">
         <video id="booth-video" playsinline muted autoplay></video>
         <canvas id="booth-ov" width="720" height="720" aria-hidden="true"></canvas>
@@ -68,10 +73,6 @@
           <button class="btn" type="button" id="booth-retake">Retake</button>
           <button class="btn" type="button" id="booth-adjust">Adjust</button>
         </div>
-      </div>
-      <div class="boothswitch" id="booth-switch" hidden>
-        <label class="btn wide" for="booth-pick" id="booth-sw-pick">Choose from my phone instead</label>
-        <button class="btn wide" type="button" id="booth-sw-cam">Take a photo now instead</button>
       </div>
       <label class="btn wide" for="booth-file" id="booth-native" hidden>Open my phone's camera instead</label>
       <button class="btn wide" type="button" id="booth-back" hidden>Back to my photos</button>

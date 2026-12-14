@@ -633,6 +633,11 @@
     /* switch between the camera and a photo from the phone at any point, both ways */
     var picked = mode === 'review' && !(booth.shot && booth.shot.snapped);
     $('booth-switch').hidden = mode === 'start';
+    /* camera on: the switch takes the help line's place, so the square and shutter fit too */
+    $('booth-help').hidden = mode === 'live';
+    /* camera on: above the square, next to the shutter. Photo on screen: under Use, Retake and Adjust */
+    var sw = $('booth-switch'), at = mode === 'live' ? $('booth-frame') : $('booth-review').nextSibling;
+    if (sw.nextSibling !== at) sw.parentNode.insertBefore(sw, at);
     $('booth-sw-pick').hidden = picked;
     $('booth-sw-cam').hidden = !picked;
     $('booth-back').hidden = mode === 'review' || boothSingle() || !state.items.length;

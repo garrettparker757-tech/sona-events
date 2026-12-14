@@ -468,4 +468,7 @@ body.ringing::after { content: ''; position: fixed; top: 0; right: 0; bottom: 0;
 .planbar .plantools { gap: 8px; align-items: center; flex-wrap: wrap; }
 .planbar .plantools .note { margin: 0; font-weight: 600; flex: 1 1 100%; }
 /* photo booth: switch between the camera and a photo from the phone */
-.boothswitch { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.boothswitch { display: flex; justify-content: center; margin: 2px 0 14px; }
+#booth-review + .boothswitch { margin: 10px 0 0; }
+.boothswitch .btn, .card.booth .boothswitch .btn { display: inline-flex; flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 8px; width: auto; font-size: 1rem; padding: 9px 18px; min-height: 46px; }
+.boothswitch .btn svg { display: inline-block; margin: 0; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
