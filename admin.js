@@ -1259,8 +1259,12 @@
     state.over = {};
     box.hidden = !planned;
     if (!planned) return;
-    var claimed = 0;
+    var claimed = 0, from = state.event.plan_from ? when(state.event.plan_from) : 0;
+    /* after a reset, only orders sent since then count (test orders before it do not) */
+    $('plan-since').hidden = !from; $('plan-undo').hidden = !from;
+    $('plan-since').textContent = from ? 'Counting orders sent since ' + new Date(from).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.' : '';
     state.orders.slice().sort(function (a, b) { return a.order_no - b.order_no; }).forEach(function (o) {
+      if (from && when(o.created_at) < from) return;
       claimed += magnetsIn(o);
       if (claimed > planned) state.over[o.id] = true;
     });
@@ -1333,6 +1337,22 @@
     tell(o.guest_name + ' is on the next sheet.', 'good');
     setOrder(o, { status: 'new' });
   }
+  /* Reset the magnets-claimed count: orders already in stop counting, and the count starts again at 0. */
+  async function setPlanFrom(at) {
+    var ev = state.event; if (!ev) return;
+    var r = await sb.from('events').update({ plan_from: at }).eq('id', ev.id).select().single();
+    if (lostSession(r.error)) return;
+    if (r.error || !r.data) { tell('That did not save. Try again.', 'bad'); return; }
+    state.event.plan_from = r.data.plan_from;
+    renderOrders();
+    tell(at ? 'Count reset. Orders from now on count toward the plan.' : 'Every order counts again.', 'good');
+  }
+  $('plan-reset').addEventListener('click', function () {
+    var n = state.orders.length;
+    if (!window.confirm('Reset the count to 0? The ' + plural(n, 'order') + ' already here stop counting toward the plan. Nothing is deleted, and they still print.')) return;
+    setPlanFrom(new Date().toISOString());
+  });
+  $('plan-undo').addEventListener('click', function () { setPlanFrom(null); });
   /* One line per order for photo booth events: photo, number, name, where it stands, and the next step. */
   function slimRow(o) {
     var li = el('li', 'order slim' + (o.status === 'new' ? ' waiting' : '') + (state.fresh[o.id] ? ' fresh' : ''));

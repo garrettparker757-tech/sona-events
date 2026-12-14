@@ -93,3 +93,8 @@ alter table public.events add column if not exists planned integer;
 alter table public.events add column if not exists overlay_locked boolean not null default true;
 -- Photo quality (Dec 13): guests upload up to 3000 px on the long side at JPEG 0.92 (phones edit a 1600 px copy);
 -- the uploads bucket allows 10 MB per file. Print sheets are drawn at 360 pixels per inch, JPEG 0.95.
+
+-- 2026-12-14 events_plan_count_from: events.plan_from timestamptz (null = count every order).
+-- The staff page's "magnets claimed" counter counts only orders created at or after it, so test
+-- orders sent before the event stop counting. Set by "Reset count to 0", cleared by "Count all orders again".
+alter table public.events add column if not exists plan_from timestamptz;
