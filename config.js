@@ -22,5 +22,12 @@ window.SONA = {
   /* Overrides for the print sheet (see sheet.js for every setting), e.g. { bottomText: 'made in RVA' }. */
   template: {},
   /* Longest side, in pixels, of the photo a guest's phone sends. */
-  uploadPx: 1600
+  /* Photo quality. The photo sent for printing keeps up to 3000 px on its long side (plenty for a sharp magnet
+     even zoomed in 2x on a tall phone photo); the copy the guest's phone works with is 1600 px, which keeps
+     editing quick and old phones within memory. Print sheets are drawn at 360 pixels per inch, the Epson's own
+     resolution for photos. */
+  uploadPx: 3000,
+  uploadQuality: 0.92,
+  workPx: 1600,
+  printPpi: 360
 };

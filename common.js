@@ -107,12 +107,32 @@
     try {
       var tool = await loadHeicTool();
       if (!tool) return null;
-      var out = await tool({ blob: file, type: 'image/jpeg', quality: 0.92 });
+      var out = await tool({ blob: file, type: 'image/jpeg', quality: 0.95 });
       return Array.isArray(out) ? out[0] : out;
     } catch (err) { return null; }
   }
-  /* Opens any photo the browser (or the HEIC converter) can read and returns a working copy
-     no larger than 2000 px on its long side, which keeps old phones fast and within memory. */
+  function toJpeg(c, q) { return new Promise(function (resolve) { try { c.toBlob(resolve, 'image/jpeg', q); } catch (err) { resolve(null); } }); }
+  /* A picture scaled down to at most `px` on its long side, drawn on white. */
+  function scaled(img, w, h, px) {
+    var k = Math.min(1, px / Math.max(w, h)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    var g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, c.width, c.height);
+    return c;
+  }
+  /* The light copy a phone edits and previews with: framing is stored as fractions, so it prints the same
+     from the full-quality photo. */
+  async function workCopy(img) {
+    var S = window.SONA || {}, w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+    if (Math.max(w, h) <= (S.workPx || 1600)) return img;
+    var c = scaled(img, w, h, S.workPx || 1600), blob = await toJpeg(c, 0.9);
+    c.width = c.height = 0;
+    return blob ? (await decode(blob)) || img : img;
+  }
+  /* Opens any photo the browser (or the HEIC converter) can read. Returns the full-quality JPEG that gets
+     sent for printing (up to uploadPx on its long side) and a lighter working copy for the screen. */
   async function loadPhoto(file) {
     var img = await decode(file);
     if (!img && looksHeic(file)) {
@@ -120,24 +140,19 @@
       if (jpeg) img = await decode(jpeg);
     }
     if (!img) return null;
-    /* Shrink once to the size that gets sent, keep that as a compressed picture, and hand the working
-       canvas straight back. Phones allow only so much canvas memory, and an order can hold many photos. */
-    var w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, ((window.SONA && window.SONA.uploadPx) || 1600) / Math.max(w, h));
-    var c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
-    var g = c.getContext('2d');
-    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-    g.imageSmoothingQuality = 'high';
-    try { g.drawImage(img, 0, 0, c.width, c.height); } catch (err) { c.width = c.height = 0; return null; }
-    URL.revokeObjectURL(img.src);
-    var blob = await new Promise(function (resolve) {
-      try { c.toBlob(resolve, 'image/jpeg', 0.88); } catch (err) { resolve(null); }
-    });
+    var S = window.SONA || {}, w = img.naturalWidth, h = img.naturalHeight, c;
+    try { c = scaled(img, w, h, S.uploadPx || 3000); } catch (err) { return null; }
+    /* the upload: high quality, stepping down only if a very busy photo would be too big to send */
+    var blob = null, q = S.uploadQuality || 0.92;
+    for (var i = 0; i < 3 && (!blob || blob.size > 9.5 * 1024 * 1024); i++) { blob = await toJpeg(c, q); q -= 0.06; }
+    var work = null;
+    try { var wc = scaled(c, c.width, c.height, S.workPx || 1600); var wb = await toJpeg(wc, 0.9); wc.width = wc.height = 0; work = wb ? await decode(wb) : null; } catch (err) {}
     c.width = c.height = 0;
+    URL.revokeObjectURL(img.src);
     if (!blob) return null;
-    var pic = await decode(blob);
-    if (!pic) return null;
-    return { img: pic, iw: pic.naturalWidth, ih: pic.naturalHeight, small: Math.min(w, h) < 700, blob: blob };
+    if (!work) work = await decode(blob);
+    if (!work) return null;
+    return { img: work, iw: work.naturalWidth, ih: work.naturalHeight, small: Math.min(w, h) < 700, blob: blob };
   }
   function uuid() {
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -380,5 +395,5 @@
     });
   }
 
-  window.SonaCommon = { signPdf: signPdf, fitMax: fitMax, normalizeFit: normalizeFit, zoomMax: zoomMax, getZoom: getZoom, setZoom: setZoom, drawFront: drawFront, overlayRect: overlayRect, drawOverlay: drawOverlay, overlayFor: overlayFor, ownOverlay: ownOverlay, snapCentre: snapCentre, drawGuides: drawGuides, loadOverlayImage: loadOverlayImage, overlayUrl: overlayUrl, clamp: clamp, cropRect: cropRect, normalize: normalize, drawCrop: drawCrop, loadPhoto: loadPhoto, priceFor: priceFor, money: money, nearestPacks: nearestPacks, packs: packs, packSizes: packSizes, oneMore: oneMore, uuid: uuid, attachEditor: attachEditor };
+  window.SonaCommon = { decode: decode, workCopy: workCopy, signPdf: signPdf, fitMax: fitMax, normalizeFit: normalizeFit, zoomMax: zoomMax, getZoom: getZoom, setZoom: setZoom, drawFront: drawFront, overlayRect: overlayRect, drawOverlay: drawOverlay, overlayFor: overlayFor, ownOverlay: ownOverlay, snapCentre: snapCentre, drawGuides: drawGuides, loadOverlayImage: loadOverlayImage, overlayUrl: overlayUrl, clamp: clamp, cropRect: cropRect, normalize: normalize, drawCrop: drawCrop, loadPhoto: loadPhoto, priceFor: priceFor, money: money, nearestPacks: nearestPacks, packs: packs, packSizes: packSizes, oneMore: oneMore, uuid: uuid, attachEditor: attachEditor };
 })();

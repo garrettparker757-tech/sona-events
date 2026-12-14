@@ -91,3 +91,5 @@ alter table public.events add column if not exists planned integer;
 -- ov_x, ov_y and ov_off on photos inserted for guest orders, so every magnet uses the event's placement. Staff orders
 -- and staff fixes are untouched. Events made before 2026-12-13 were set to false.
 alter table public.events add column if not exists overlay_locked boolean not null default true;
+-- Photo quality (Dec 13): guests upload up to 3000 px on the long side at JPEG 0.92 (phones edit a 1600 px copy);
+-- the uploads bucket allows 10 MB per file. Print sheets are drawn at 360 pixels per inch, JPEG 0.95.

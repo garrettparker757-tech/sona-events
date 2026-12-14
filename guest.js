@@ -304,6 +304,7 @@
       if (!blob || room < 1) continue;
       var img = await draftImage(blob);
       if (!img) continue;
+      img = await C.workCopy(img);
       var qty = Math.max(1, Math.min(m.qty || 1, room)); room -= qty;
       state.items.push({ id: m.id, img: img, iw: img.naturalWidth, ih: img.naturalHeight, small: !!m.small, blob: blob, stored: true,
         fit: !!m.fit, zoom: m.zoom || 1, cx: m.cx == null ? 0.5 : m.cx, cy: m.cy == null ? 0.5 : m.cy,
@@ -658,7 +659,7 @@
     note('booth-msg', 'Starting the camera. Tap Allow if your phone asks.');
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('NO_CAMERA');
-      var stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: booth.facing }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
+      var stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: booth.facing }, width: { ideal: 4096 }, height: { ideal: 3072 }, aspectRatio: { ideal: 4 / 3 } } });
       /* they moved on while the phone was asking */
       if ($('view-booth').hidden) { stream.getTracks().forEach(function (t) { t.stop(); }); booth.starting = false; return; }
       booth.stream = stream;
@@ -739,7 +740,7 @@
     $('booth-white').hidden = true;
     var blink = $('booth-blink'); blink.classList.remove('go'); void blink.offsetWidth; blink.classList.add('go');
     var blob = !drawn ? null : await new Promise(function (resolve) {
-      try { c.toBlob(resolve, 'image/jpeg', 0.92); } catch (err) { resolve(null); }
+      try { c.toBlob(resolve, 'image/jpeg', 0.95); } catch (err) { resolve(null); }
     });
     c.width = c.height = 0;
     await boothTake(blob, true);
@@ -1345,18 +1346,24 @@
           return;
         }
       }
-      var px = Math.round(T.photo * 300), images = {}, slots = [];
-      rows.forEach(function (p) {
+      var px = Math.round(T.photo * (CFG.printPpi || 360)), images = {}, slots = [];
+      for (var ri = 0; ri < rows.length; ri++) {
+        var p = rows[ri];
         var it = last.items.filter(function (x) { return x.uploaded === p.path; })[0];
         if (!it) throw new Error('MISSING');
+        /* print from the full-quality photo that was sent, not the lighter copy on screen */
+        var full = it.blob ? await C.decode(it.blob) : null;
+        var src = full ? Object.assign({}, it, { img: full, iw: full.naturalWidth, ih: full.naturalHeight }) : it;
         var c = document.createElement('canvas'); c.width = c.height = px;
         var g = c.getContext('2d');
         g.fillStyle = '#fff'; g.fillRect(0, 0, px, px); g.imageSmoothingQuality = 'high';
-        C.drawCrop(g, it, 0, 0, px);
+        C.drawCrop(g, src, 0, 0, px);
         C.drawOverlay(g, C.overlayFor(state.overlay, it), 0, 0, px);
-        images[p.id] = c.toDataURL('image/jpeg', 0.92);
+        images[p.id] = c.toDataURL('image/jpeg', 0.95);
+        c.width = c.height = 0;
+        if (full) URL.revokeObjectURL(full.src);
         for (var i = 0; i < p.qty; i++) slots.push(p);
-      });
+      }
       var stamp = new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
       var out = window.SonaSheet.buildPdf(T, slots, {
         image: function (p) { return images[p.id]; },

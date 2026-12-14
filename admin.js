@@ -837,28 +837,47 @@
       sb.rpc('claim_photos', { p_ids: pend.claimed, p_device: DEVICE }).then(function () {}, function () {});
     }
   }
+  /* The photo file for a path, downloaded once. */
   function photoBlob(path) {
     if (!state.blobs.has(path)) {
       state.blobs.set(path, sb.storage.from('uploads').download(path).then(function (r) {
         if (r.error) throw r.error;
-        return { blob: r.data, url: URL.createObjectURL(r.data) };
+        return { blob: r.data };
       }).catch(function (err) { state.blobs.delete(path); throw err; }));
     }
     return state.blobs.get(path);
   }
-  /* The decoded picture for a path, ready to draw. */
+  /* The decoded full-quality picture for a path, ready to draw (print sheets and the Fix screen). Only the
+     last few are kept: a busy event has dozens of large photos, and a phone or iPad has only so much memory. */
+  var KEEP_FULL = 10;
   function photoPic(path) {
-    if (!state.pics.has(path)) {
-      state.pics.set(path, photoBlob(path).then(function (b) {
-        return new Promise(function (resolve, reject) {
-          var img = new Image();
-          img.onload = function () { resolve({ img: img, iw: img.naturalWidth, ih: img.naturalHeight }); };
-          img.onerror = function () { reject(new Error('DECODE')); };
-          img.src = b.url;
-        });
-      }).catch(function (err) { state.pics.delete(path); throw err; }));
+    if (state.pics.has(path)) { var hit = state.pics.get(path); state.pics.delete(path); state.pics.set(path, hit); return hit; }
+    while (state.pics.size >= KEEP_FULL) state.pics.delete(state.pics.keys().next().value);
+    /* the downloaded files are much smaller than decoded pictures: keep more of them, so printing rarely downloads again */
+    while (state.blobs.size >= 40 && !state.blobs.has(path)) state.blobs.delete(state.blobs.keys().next().value);
+    var pr = photoBlob(path).then(function (b) {
+      return new Promise(function (resolve, reject) {
+        var url = URL.createObjectURL(b.blob), img = new Image();
+        img.onload = function () { URL.revokeObjectURL(url); resolve({ img: img, iw: img.naturalWidth, ih: img.naturalHeight }); };
+        img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('DECODE')); };
+        img.src = url;
+      });
+    }).catch(function (err) { if (state.pics.get(path) === pr) state.pics.delete(path); throw err; });
+    state.pics.set(path, pr);
+    return pr;
+  }
+  /* A small copy for the order list, made once from the full photo and kept. */
+  function photoThumb(path) {
+    if (!state.thumbs) state.thumbs = new Map();
+    if (!state.thumbs.has(path)) {
+      state.thumbs.set(path, photoPic(path).then(function (pic) {
+        var k = Math.min(1, 480 / Math.max(pic.iw, pic.ih)), c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(pic.iw * k)); c.height = Math.max(1, Math.round(pic.ih * k));
+        var g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(pic.img, 0, 0, c.width, c.height);
+        return { img: c, iw: c.width, ih: c.height };
+      }).catch(function (err) { state.thumbs.delete(path); throw err; }));
     }
-    return state.pics.get(path);
+    return state.thumbs.get(path);
   }
   /* How a photo is framed: the guest's choice, or the staff fix saved over it. */
   function framing(p) {
@@ -1061,7 +1080,7 @@
         t.title = 'Fix how this photo is framed';
         t.setAttribute('aria-label', 'Fix photo for order ' + o.order_no);
         var cv = document.createElement('canvas'); cv.width = cv.height = 132;
-        photoPic(p.path).then(function (pic) { drawFramed(cv, pic, framing(p), true); }).catch(function () { t.title = 'Photo could not load'; });
+        photoThumb(p.path).then(function (pic) { drawFramed(cv, pic, framing(p), true); }).catch(function () { t.title = 'Photo could not load'; });
         t.appendChild(cv);
         if (p.qty > 1) t.appendChild(el('span', null, 'x' + p.qty));
         /* the guest took the overlay off this one: say so, so nobody thinks it is missing by mistake */
@@ -1192,7 +1211,7 @@
     var t = el('button', 'thumb' + (printed ? ' printed' : '')); t.type = 'button';
     t.title = 'Fix how this photo is framed'; t.setAttribute('aria-label', 'Fix photo for order ' + o.order_no);
     var cv = document.createElement('canvas'); cv.width = cv.height = 132;
-    if (first) photoPic(first.path).then(function (pic) { drawFramed(cv, pic, framing(first), true); }).catch(function () { t.title = 'Photo could not load'; });
+    if (first) photoThumb(first.path).then(function (pic) { drawFramed(cv, pic, framing(first), true); }).catch(function () { t.title = 'Photo could not load'; });
     t.appendChild(cv);
     if (count > 1) t.appendChild(el('span', null, 'x' + count));
     if (first) t.addEventListener('click', function () { openFix(o, first); });
@@ -1776,8 +1795,7 @@
       }
       var out = await purgeEvent(ev, say);
       state.event = out.event; renderStatus();
-      state.blobs.forEach(function (pr) { pr.then(function (b) { URL.revokeObjectURL(b.url); }).catch(function () {}); });
-      state.blobs = new Map(); state.pics = new Map(); state.sig = ''; state.known = null; clearNew();
+      state.blobs = new Map(); state.pics = new Map(); state.thumbs = new Map(); state.sig = ''; state.known = null; clearNew();
       await loadOrders();
       note('purge-msg', 'Done. ' + (out.removed === 1 ? '1 photo was' : out.removed + ' photos were') + ' deleted along with the orders.', 'good');
     } catch (err) {
@@ -1798,9 +1816,10 @@
     rows.forEach(function (r) { for (var i = 0; i < r.photo.qty; i++) slots.push(r); });
     for (var k = 0; k < rows.length; k++) {
       var pic = await photoPic(rows[k].photo.path), c = document.createElement('canvas');
-      c.width = c.height = Math.round(T.photo * 300);
+      c.width = c.height = Math.round(T.photo * (window.SONA.printPpi || 360));
       drawFramed(c, pic, framing(rows[k].photo), false, rowOverlay(rows[k]));
-      images[rows[k].photo.id] = c.toDataURL('image/jpeg', 0.92);
+      images[rows[k].photo.id] = c.toDataURL('image/jpeg', 0.95);
+      c.width = c.height = 0;
     }
     var stamp = new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     var other = state.partner && rows.some(function (r) { return r.ev && r.ev.id === state.partner.event.id; }) ? state.partner.event : null;
