@@ -1623,6 +1623,29 @@
     }
   }
   function ovTouched() { ov.dirty = true; note('ov-msg', 'Not saved yet. Press Save overlay when it looks right.'); renderOverlay(); }
+  /* A frame-style overlay (a solid border all the way round, see-through in the middle) often comes with a thin
+     empty margin outside the border. Returns the picture cropped to the border, or null if it is not that kind. */
+  function trimFrame(c) {
+    try {
+      var w = c.width, h = c.height, d = c.getContext('2d').getImageData(0, 0, w, h).data;
+      var cols = new Uint32Array(w), rows = new Uint32Array(h), x, y;
+      for (y = 0; y < h; y++) for (x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 200) { cols[x]++; rows[y]++; }
+      var x0 = 0, x1 = w - 1, y0 = 0, y1 = h - 1;
+      while (x0 < w && cols[x0] < h * 0.5) x0++;
+      while (x1 > x0 && cols[x1] < h * 0.5) x1--;
+      while (y0 < h && rows[y0] < w * 0.5) y0++;
+      while (y1 > y0 && rows[y1] < w * 0.5) y1--;
+      /* a border on all four sides, each close to the edge, with something to trim */
+      if (x0 >= w || y0 >= h) return null;
+      if (x0 > w * 0.1 || w - 1 - x1 > w * 0.1 || y0 > h * 0.1 || h - 1 - y1 > h * 0.1) return null;
+      if (!x0 && !y0 && x1 === w - 1 && y1 === h - 1) return null;
+      /* and see-through in the middle */
+      if (d[((h >> 1) * w + (w >> 1)) * 4 + 3] > 40) return null;
+      var out = document.createElement('canvas'); out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
+      out.getContext('2d').drawImage(c, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+      return out;
+    } catch (err) { return null; }
+  }
   $('ov-file').addEventListener('change', async function () {
     var f = this.files && this.files[0]; this.value = '';
     if (!f || !state.event) return;
@@ -1632,6 +1655,9 @@
       var c = document.createElement('canvas');
       c.width = Math.max(1, Math.round(pic.iw * k)); c.height = Math.max(1, Math.round(pic.ih * k));
       c.getContext('2d').drawImage(pic.img, 0, 0, c.width, c.height);
+      /* a photo frame with an empty margin around it: trim the margin, so the frame itself runs to the edge of the magnet */
+      var framed = trimFrame(c);
+      if (framed) c = framed;
       /* does any of it let the photo show through? */
       var t = document.createElement('canvas'); t.width = t.height = 48;
       var tg = t.getContext('2d'); tg.drawImage(c, 0, 0, 48, 48);
@@ -1641,7 +1667,8 @@
       if (!blob) throw new Error('ENCODE');
       ov = { img: c, iw: c.width, ih: c.height, scale: 1, cx: 0.5, cy: 0.5, blob: blob, dirty: true };
       renderOverlay();
-      note('ov-msg', clear ? 'Drag it into place and set the size, then press Save overlay.'
+      note('ov-msg', clear && framed ? 'This is a frame, so it is fitted edge to edge on the front. Press Save overlay.'
+        : clear ? 'Drag it into place and set the size, then press Save overlay.'
         : 'This picture has no see-through areas, so it covers the photo wherever it sits. Shrink it into a corner, or import a PNG with a transparent background. Not saved yet.', clear ? '' : 'bad');
     } catch (err) { note('ov-msg', 'That picture could not be opened. Try a PNG file.', 'bad'); }
   });

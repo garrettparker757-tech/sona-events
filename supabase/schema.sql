@@ -83,3 +83,6 @@ alter table public.events add column if not exists booth boolean not null defaul
 --   events.planned (optional): magnets planned for the event. Nothing is blocked; the staff page shows claimed
 --   against the plan, how far over, and tags orders past the cutoff "Over plan".
 alter table public.events add column if not exists planned integer;
+-- Frame overlays (page only): importing a frame-style overlay (solid border all round, see-through middle) trims
+-- any empty margin outside the border so it fits the front edge to edge at scale 1, and an overlay that reaches the
+-- front's edge has its outermost edge stretched into the wrap zone on print sheets.

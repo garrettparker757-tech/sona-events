@@ -174,6 +174,24 @@
     var r = overlayRect(ov, x, y, size);
     g.save(); g.beginPath(); g.rect(x, y, size, size); g.clip();
     g.drawImage(ov.img, r.x, r.y, r.w, r.h);
+    /* A frame that reaches the edge of the front carries on over the rim: its outermost edge is stretched out
+       into the part that rolls behind the magnet, corners too (so a navy border stays plain navy there).
+       The front is untouched; a magnet cut or pressed a hair off-centre then shows more frame, not a line of
+       photo outside it. Small logos do not reach the edge and are left alone. */
+    var fx = x + (size - r.F) / 2, fy = y + (size - r.F) / 2, eps = r.F * 0.004;
+    var gl = 0, gr = 0, gt = 0, gb = 0;
+    if (r.x <= fx + eps && r.x + r.w >= fx + r.F - eps) { gl = Math.max(0, r.x - x); gr = Math.max(0, x + size - (r.x + r.w)); }
+    if (r.y <= fy + eps && r.y + r.h >= fy + r.F - eps) { gt = Math.max(0, r.y - y); gb = Math.max(0, y + size - (r.y + r.h)); }
+    var e = Math.max(1, Math.min(3, Math.round(ov.iw / 500))), lap = 0.6;   /* how much of the edge to stretch, and a hair of overlap so no seam shows */
+    function edge(sx, sy, sw, sh, dx, dy, dw, dh) { if (dw > 0.25 && dh > 0.25) g.drawImage(ov.img, sx, sy, sw, sh, dx, dy, dw, dh); }
+    edge(0, 0, e, ov.ih, r.x - gl, r.y, gl + lap, r.h);
+    edge(ov.iw - e, 0, e, ov.ih, r.x + r.w - lap, r.y, gr + lap, r.h);
+    edge(0, 0, ov.iw, e, r.x, r.y - gt, r.w, gt + lap);
+    edge(0, ov.ih - e, ov.iw, e, r.x, r.y + r.h - lap, r.w, gb + lap);
+    if (gl && gt) edge(0, 0, e, e, r.x - gl, r.y - gt, gl + lap, gt + lap);
+    if (gr && gt) edge(ov.iw - e, 0, e, e, r.x + r.w - lap, r.y - gt, gr + lap, gt + lap);
+    if (gl && gb) edge(0, ov.ih - e, e, e, r.x - gl, r.y + r.h - lap, gl + lap, gb + lap);
+    if (gr && gb) edge(ov.iw - e, ov.ih - e, e, e, r.x + r.w - lap, r.y + r.h - lap, gr + lap, gb + lap);
     g.restore();
   }
   /* Guests only look at the overlay, so if the careful way of loading fails, the plain way is fine. */
