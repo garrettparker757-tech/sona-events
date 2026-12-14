@@ -519,12 +519,9 @@
     } catch (err) {}
   }
   function sheetAlarm() {
-    document.body.classList.remove('ringing'); void document.body.offsetWidth; document.body.classList.add('ringing');
-    setTimeout(function () { document.body.classList.remove('ringing'); }, 5200);
     if (!state.sound) return;
-    buzz([400, 120, 400, 120, 400, 300, 400, 120, 400, 120, 400]);
+    buzz([400, 120, 400]);
     if (state.audio) { try { playSheetFull(state.audio, state.audio.currentTime + 0.02); } catch (err) {} }
-    setTimeout(function () { say('Full sheet ready to print'); }, 3000);
   }
   function buzz(pattern) { try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (err) {} }   /* Android only; iPhones do not let web pages vibrate */
   function beep() {
@@ -584,16 +581,30 @@
     if (!n || !tally(fullSheetRows(rows, per))) return '';
     return 'A full sheet is ready to print' + (n > per ? ': ' + n + ' magnets are waiting.' : ': ' + per + ' magnets, no empty spaces.');
   }
+  /* Photo booth: when a sheet fills up, the Print card lights up and the alert sounds once. Nothing floats
+     over the page or repeats: it stays highlighted, right where the Print button is, until it is printed. */
+  function boothSheetReady() {
+    var rows = waitingRows(), per = layout().per, full = Math.floor(tally(fullSheetRows(rows, per)) / per), n = tally(rows);
+    var box = $('sheet-ready'), card = $('print-card');
+    box.hidden = !full; card.classList.toggle('readytoprint', !!full);
+    document.title = full ? (full === 1 ? 'Sheet ready' : full + ' sheets ready') + ' | ' + TITLE : document.title.indexOf('heet') > 0 && document.title.indexOf(' ready | ') > 0 ? TITLE : document.title;
+    if (full) {
+      $('sheet-ready-text').textContent = full === 1 ? 'Full sheet ready to print' : full + ' full sheets ready to print';
+      var extra = n - full * per;
+      $('sheet-ready-sub').textContent = extra > 0 ? plural(extra, 'more magnet') + ' waiting for the next sheet.' : 'Tap Print full sheets.';
+    }
+    /* one alert each time another sheet fills up */
+    if (full > (state.sheetsRung || 0)) sheetAlarm();
+    state.sheetsRung = full;
+  }
   function checkLate() {
     var bar = $('late-bar');
     if (isBooth()) {
-      var msg = boothLate();
-      document.title = msg ? 'PRINT NOW: full sheet | ' + TITLE : document.title.indexOf('PRINT NOW') === 0 ? TITLE : document.title;
-      if (!msg) { bar.hidden = true; bar.classList.remove('float'); state.lastRemind = 0; return; }
-      $('late-text').textContent = msg;
-      $('late-ok').textContent = 'Print it now';
-      bar.classList.add('full');
+      bar.hidden = true; bar.classList.remove('float', 'full'); state.lastRemind = 0;
+      boothSheetReady();
+      return;
     } else {
+      $('sheet-ready').hidden = true; $('print-card').classList.remove('readytoprint');
       bar.classList.remove('full');
       $('late-ok').textContent = 'On it';
       var late = lateOrders();
@@ -1795,7 +1806,7 @@
       }
       var out = await purgeEvent(ev, say);
       state.event = out.event; renderStatus();
-      state.blobs = new Map(); state.pics = new Map(); state.thumbs = new Map(); state.sig = ''; state.known = null; clearNew();
+      state.blobs = new Map(); state.pics = new Map(); state.thumbs = new Map(); state.sheetsRung = 0; state.sig = ''; state.known = null; clearNew();
       await loadOrders();
       note('purge-msg', 'Done. ' + (out.removed === 1 ? '1 photo was' : out.removed + ' photos were') + ' deleted along with the orders.', 'good');
     } catch (err) {

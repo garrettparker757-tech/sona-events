@@ -21,6 +21,11 @@
       $('poster-qr-sub').hidden = true; $('poster-qr-one').hidden = false;
       $('poster-step2').textContent = 'Add your photo';
       $('poster-step3').textContent = special ? 'Pick up before you leave' : 'Ready in 10-15 minutes';
+      /* everything from the How it works sign, so this one sheet is all a guest needs */
+      poster.classList.add('withsteps');
+      [['poster-step1-sub', 'Point your phone camera at the code above.'],
+       ['poster-step2-sub', 'Take one now or choose one from your phone. Group photo? Each person in it can get 1.'],
+       ['poster-step3-sub', special ? 'Just tell us your name at our table.' : 'Come back and tell us your name.']].forEach(function (x) { $(x[0]).textContent = x[1]; $(x[0]).hidden = false; });
     }
     if (!slug) $('sign-msg').textContent = 'This sign needs an event. Go back to the staff page, open the event, and press Open QR sign to print.';
     else if (!window.QRCode) $('sign-msg').textContent = 'The QR code could not load. Check the connection and reload this page.';
@@ -53,8 +58,10 @@
     }
     /* events that take payment online: guests pay on their phone, not at the table */
     if (q.get('pay') === 'free') {
-      $('how-pay').textContent = one ? 'It is free' : 'Pick them up, free';
-      $('how-pay-sub').textContent = one ? 'No payment needed.' : 'No payment needed. Tell us your name or order number.';
+      /* nothing to pay: no payment step on the sign, and the pickup step becomes step 3 */
+      var payStep = $('how-pay').closest('li'), pickStep = $('how-pickup').closest('li');
+      if (payStep) payStep.hidden = true;
+      if (pickStep && pickStep.querySelector('b')) pickStep.querySelector('b').textContent = '3';
     } else if (q.get('pay') !== 'table') {
       $('how-pay').textContent = 'Pay on your phone';
       $('how-pay-sub').textContent = 'Apple Pay, Google Pay or card. Paying cash? Pay at our table.';

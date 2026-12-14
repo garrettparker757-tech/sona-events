@@ -180,6 +180,8 @@
   }
   function track(orderId, compact) {
     clearTimeout(tracking.timer);
+    /* photo booth with nothing to pay: the last page stays simple, with no waiting or ready steps */
+    if (isBooth() && !payOnline()) { tracking = { id: null }; $('track').hidden = true; return; }
     var wasReady = tracking.id === orderId && tracking.wasReady;
     tracking = { id: orderId, timer: null, wasReady: wasReady, since: Date.now(), compact: !!compact };
     var mine = tracking;
@@ -392,8 +394,8 @@
       : 'Each photo becomes one square magnet. You can choose up to ' + max + '. Tap the yellow button to pick photos from your phone.';
     var cost = priceOf(n);
     $('counter').textContent = a ? plural(n, 'magnet') + ' in your order' : plural(n, 'magnet');
-    $('tally-price').textContent = cost != null ? C.money(cost) : isFree() ? 'Free' : '';
-    $('price-list').textContent = isFree() ? 'Free! These magnets are on us.' : state.event.show_prices === false ? '' : C.packs(max).map(function (t) { return t.qty + ' for ' + C.money(t.price); }).join('  \u00b7  ');
+    $('tally-price').textContent = cost != null ? C.money(cost) : '';
+    $('price-list').textContent = isFree() ? '' : state.event.show_prices === false ? '' : C.packs(max).map(function (t) { return t.qty + ' for ' + C.money(t.price); }).join('  \u00b7  ');
     var priced = state.event.show_prices !== false;
     var hint = priced ? packHint(n, max) : '', more = hint || !priced ? null : C.oneMore(n, max);
     if (more) hint = 'Add 1 more magnet for only ' + C.money(more.extra) + ' more. ' + more.qty + ' magnets are ' + C.money(more.price) + '.';
@@ -911,7 +913,7 @@
     }
     $('name-label').textContent = !single ? 'We use this name when you pick up your magnets' : n === 1 ? 'We call this name when your magnet is ready' : 'We call this name when your magnets are ready';
     $('name-count').textContent = 'Your order: ' + plural(n, 'magnet');
-    $('name-total').textContent = cost != null ? C.money(cost) : isFree() ? 'Free' : '';
+    $('name-total').textContent = cost != null ? C.money(cost) : '';
   }
   function groupStep(by) {
     if (!boothSingle() || !state.items.length) return;
@@ -960,11 +962,11 @@
     $('summary').textContent = state.addTo
       ? plural(total(), 'new magnet') + ' added to order ' + state.addTo.no + ', so ' + plural(n, 'magnet') + ' in all for ' + name
       : plural(n, 'magnet') + ' for ' + name;
-    $('check-total').textContent = cost != null ? 'Total ' + C.money(cost) : isFree() ? 'Free' : '';
+    $('check-total').textContent = cost != null ? 'Total ' + C.money(cost) : '';
     var online = payOnline() && cost != null;
     /* events without online payment: no payment line at all (they do not pay at the table either) */
-    $('check-pay').textContent = isFree() ? 'No payment needed.' : online ? 'We start making your magnets as soon as you have paid.' : '';
-    $('check-pay').hidden = !isFree() && !online;
+    $('check-pay').textContent = online ? 'We start making your magnets as soon as you have paid.' : '';
+    $('check-pay').hidden = !online;
     $('pay-methods').hidden = !online;
     /* cash is still fine, but it is tucked away: the order waits until it is paid at the table */
     $('cash-box').hidden = !online || STAFF; $('cash-box').open = false;
@@ -1093,10 +1095,10 @@
       $('done-hello').textContent = adding ? 'Added to your order, ' + name + '!' : 'You are all set, ' + name + '!';
       $('done-no').textContent = orderNo;
       var cost = priceOf(count);
-      $('done-total').textContent = cost != null ? C.money(cost) : 'Free';
-      $('done-totalbox').hidden = cost == null && !isFree();
-      $('done-pay').textContent = isFree() ? 'No payment needed. Enjoy!' : '';
-      $('done-pay').hidden = !isFree();
+      $('done-total').textContent = cost != null ? C.money(cost) : '';
+      $('done-totalbox').hidden = cost == null;
+      $('done-pay').textContent = '';
+      $('done-pay').hidden = true;
       $('pay-again').hidden = true; $('pay-phone-box').hidden = true;
       $('done-text').textContent = (adding ? 'Order ' + orderNo + ' now has ' + plural(count, 'magnet') + '. ' : '') + doneText(count);
       /* paying cash: the order waits until it is paid at the table, so say so plainly */

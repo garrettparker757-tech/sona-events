@@ -424,3 +424,15 @@ body.ringing::after { content: ''; position: fixed; top: 0; right: 0; bottom: 0;
 .reprint h3 { margin: 0; font-size: 1.05rem; }
 /* the Fix screen sits above the floating reminder, so its buttons are never covered */
 #fix.backdrop { z-index: 80; }
+
+/* photo booth: a full sheet waiting lights up the Print card, nothing more */
+#print-card.readytoprint { border-color: var(--good, #1F8A5B); box-shadow: 0 0 0 4px var(--good-soft, #DDF5E8), 0 6px 0 var(--ink); }
+.sheetready { display: flex; flex-direction: column; gap: 2px; background: var(--good-soft, #DDF5E8); border: 3px solid var(--good, #1F8A5B); border-radius: 16px; padding: 12px 14px; }
+.sheetready[hidden] { display: none; }
+.sheetready strong { font-family: var(--display); font-size: 1.3rem; }
+#print-card.readytoprint #print-one { font-size: 1.15rem; padding-top: 14px; padding-bottom: 14px; }
+.poster li[hidden] { display: none; }
+.poster-steps small { display: block; font-family: var(--body, inherit); font-weight: 600; font-size: 11.5pt; line-height: 1.25; text-align: center; color: var(--ink); }
+.poster-steps small[hidden] { display: none; }
+.poster.withsteps .poster-qr img, .poster.withsteps .poster-qr canvas { width: 2.25in; height: 2.25in; }
+.poster.withsteps .poster-logo { width: 1.4in; height: 1.4in; }
