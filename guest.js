@@ -85,9 +85,15 @@
     var ready = state.event.kind === 'private'
       ? 'They will be ready a little later, so please pick them up at the Sona Magnets table before the end of the event. Just tell us your name or order number.'
       : 'They will be ready in 10-15 minutes, so feel free to shop around. Then come back to the table and tell us your name or order number.';
-    /* photo booth with one magnet: talk about "your magnet", and pickup is by name */
-    if (isBooth() && count === 1) return (justReady ? '' : 'We are making your magnet. ') + byName(ready).replace('They will be ready', 'It will be ready').replace('pick them up', 'pick it up');
-    return (justReady ? '' : count ? 'We are making ' + plural(count, 'magnet') + ' for you. ' : 'We are making your magnets. ') + byName(ready);
+    /* photo booth: guests pick up from the table on their own, so nothing about names or numbers */
+    if (isBooth()) {
+      var it = count === 1 ? 'it' : 'them';
+      ready = state.event.kind === 'private'
+        ? (count === 1 ? 'It' : 'They') + ' will be ready a little later. Pick ' + it + ' up at the Sona Magnets table before the end of the event.'
+        : (count === 1 ? 'It' : 'They') + ' will be ready in 10-15 minutes, so feel free to look around. Then pick ' + it + ' up at the Sona Magnets table.';
+      return (justReady ? '' : count === 1 ? 'We are making your magnet. ' : count ? 'We are making ' + plural(count, 'magnet') + ' for you. ' : 'We are making your magnets. ') + ready;
+    }
+    return (justReady ? '' : count ? 'We are making ' + plural(count, 'magnet') + ' for you. ' : 'We are making your magnets. ') + ready;
   }
   /* Back from Square: say whether the payment went through. */
   async function returnFromSquare(orderId) {
@@ -137,8 +143,8 @@
   var tracking = { id: null, timer: null, wasReady: false, since: 0, compact: false };
   function progressText(p) {
     if (p.status === 'done') return { step: 3, line: 'Picked up. Enjoy your magnets!', sub: '' };
-    if (p.ready && oneMagnet()) return { step: 3, line: 'Your magnet is ready!', sub: 'Come to the Sona Magnets table and give us your name.' };
-    if (p.ready) return { step: 3, line: 'Your magnets are ready!', sub: isBooth() ? 'Come to the Sona Magnets table and give us your name.' : 'Come to the Sona Magnets table and give us your name or order number ' + p.order_no + '.' };
+    if (p.ready && oneMagnet()) return { step: 3, line: 'Your magnet is ready!', sub: 'Pick it up at the Sona Magnets table.' };
+    if (p.ready) return { step: 3, line: 'Your magnets are ready!', sub: isBooth() ? 'Pick them up at the Sona Magnets table.' : 'Come to the Sona Magnets table and give us your name or order number ' + p.order_no + '.' };
     if (!p.paid && !p.printed && (p.pay_status === 'pending' || p.pay_status === 'failed'))
       return { step: 1, line: 'Waiting for your payment', sub: 'Pay on your phone or at the Sona Magnets table. Your magnets start once you have paid.' };
     if (p.printed && oneMagnet()) return { step: 2, line: 'Your magnet is being made', sub: 'We print, cut and press each one. This page shows Ready when it is done.' };
@@ -786,7 +792,6 @@
   /* ---------- photo booth: the last page ----------
      No order number (pickup is by name), no way to start another order (one per guest), and their
      picture to keep: Save my photo opens the phone's share sheet, where Save Image puts it in the camera roll. */
-  function byName(text) { return isBooth() ? text.replace(' or order number', '') : text; }
   function keepKey() { return 'sona-keep-' + slug; }
   var keep = null;   /* { id: order, pics: [JPEG data URLs] } */
   function keepMake(orderId, items) {
@@ -911,7 +916,7 @@
       $('group-n').textContent = String(state.items[0].qty);
       $('group-less').disabled = state.items[0].qty <= 1; $('group-more').disabled = state.items[0].qty >= GROUP_MAX;
     }
-    $('name-label').textContent = !single ? 'We use this name when you pick up your magnets' : n === 1 ? 'We call this name when your magnet is ready' : 'We call this name when your magnets are ready';
+    $('name-label').textContent = !single ? 'We use this name when you pick up your magnets' : n === 1 ? 'So we can keep track of your magnet' : 'So we can keep track of your magnets';
     $('name-count').textContent = 'Your order: ' + plural(n, 'magnet');
     $('name-total').textContent = cost != null ? C.money(cost) : '';
   }
@@ -929,7 +934,7 @@
     if (e) e.preventDefault();
     saveDraft();
     var name = $('guest-name').value.trim();
-    if (!name) { note('form-msg', 'Please type your name so we know who to call.', 'bad'); $('guest-name').focus(); return; }
+    if (!name) { note('form-msg', 'Please type your name.', 'bad'); $('guest-name').focus(); return; }
     if (!state.items.length || (!boothSingle() && state.event.show_prices !== false && packHint(inOrder(), state.event.max_magnets))) { renderPhotos(); showPhotos(true); return; }
     var ul = $('proofs'), n = inOrder(), cost = priceOf(n), ratio = CFG.crop.photo / CFG.crop.face;
     ul.replaceChildren();
@@ -1164,7 +1169,7 @@
     /* photo booth, one photo, nothing to pay on the phone: they have already seen their magnet, so send it */
     if (!boothQuick()) { goCheck(e); return; }
     e.preventDefault();
-    if (!$('guest-name').value.trim()) { note('form-msg', 'Please type your name so we know who to call.', 'bad'); $('guest-name').focus(); return; }
+    if (!$('guest-name').value.trim()) { note('form-msg', 'Please type your name.', 'bad'); $('guest-name').focus(); return; }
     saveDraft(); send();
   });
   $('submit').addEventListener('click', send);

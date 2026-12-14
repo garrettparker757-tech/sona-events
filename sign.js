@@ -25,7 +25,7 @@
       poster.classList.add('withsteps');
       [['poster-step1-sub', 'Point your phone camera at the code above.'],
        ['poster-step2-sub', 'Take one now or choose one from your phone. Group photo? Each person in it can get 1.'],
-       ['poster-step3-sub', special ? 'Just tell us your name at our table.' : 'Come back and tell us your name.']].forEach(function (x) { $(x[0]).textContent = x[1]; $(x[0]).hidden = false; });
+       ['poster-step3-sub', special ? 'At the Sona Magnets table.' : 'Come back and pick it up at our table.']].forEach(function (x) { $(x[0]).textContent = x[1]; $(x[0]).hidden = false; });
     }
     if (!slug) $('sign-msg').textContent = 'This sign needs an event. Go back to the staff page, open the event, and press Open QR sign to print.';
     else if (!window.QRCode) $('sign-msg').textContent = 'The QR code could not load. Check the connection and reload this page.';
@@ -54,7 +54,7 @@
       $('how-sub').hidden = true; $('how-one').hidden = false;
       $('how-pick-sub').textContent = 'Take one now or choose one from your phone. Group photo? Each person in it can get 1.';
       $('how-pickup').textContent = 'Pick up your magnet';
-      $('how-pickup-sub').textContent = special ? 'Before the end of the event. Just tell us your name.' : 'Come back in 10-15 minutes and tell us your name.';
+      $('how-pickup-sub').textContent = special ? 'At the Sona Magnets table, before the end of the event.' : 'Come back in 10-15 minutes and pick it up at our table.';
     }
     /* events that take payment online: guests pay on their phone, not at the table */
     if (q.get('pay') === 'free') {
