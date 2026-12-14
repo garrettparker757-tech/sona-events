@@ -289,6 +289,8 @@ textarea { resize: vertical; font-size: 1.1rem; }
 .poster-steps b { width: 0.5in; height: 0.5in; border-radius: 50%; background: var(--sun); border: 3pt solid var(--ink); display: grid; place-items: center; font-size: 20pt; }
 .poster-event { font-family: var(--display); font-weight: 600; font-size: 17pt; background: var(--teal-soft); border: 3pt solid var(--ink); border-radius: 999px; padding: 0.05in 0.3in; }
 .poster-event:empty { display: none; }
+.poster-one { font-family: var(--display); font-weight: 700; font-size: 30pt; line-height: 1.1; background: var(--sun); border: 5pt solid var(--ink); border-radius: 999px; padding: 0.06in 0.42in 0.09in; box-shadow: 0.1in 0.1in 0 var(--pink); transform: rotate(-2deg); }
+.poster-one[hidden] { display: none; }
 .poster-foot { font-weight: 800; font-size: 11pt; letter-spacing: 0.04em; color: var(--ink-soft); }
 .poster-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.11in; width: 100%; text-align: left; }
 .poster-rows li { display: flex; align-items: center; gap: 0.2in; background: #fff; border: 3pt solid var(--ink); border-radius: 0.25in; padding: 0.08in 0.22in; }

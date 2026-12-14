@@ -7,7 +7,7 @@
   var q = new URLSearchParams(location.search);
   var kind = { qr: 'qr-sign', how: 'how', prices: 'prices' }[q.get('sign') || 'qr'] || 'qr-sign';
   var slug = (q.get('slug') || '').replace(/[^a-z0-9-]/g, ''), name = (q.get('name') || '').slice(0, 80), special = q.get('kind') === 'private';
-  var poster = $('poster-' + kind), embed = q.get('embed') === '1';
+  var poster = $('poster-' + kind), embed = q.get('embed') === '1', one = q.get('one') === '1';
   if (embed) document.body.classList.add('embed');
 
   if (kind === 'qr-sign') {
@@ -15,6 +15,13 @@
     $('poster-event').textContent = name;
     $('poster-qr-sub').textContent = special ? 'Pick them up before the end of the event.' : 'Made in 10-15 minutes while you shop around.';
     $('poster-step3').textContent = special ? 'Pick up before you leave' : 'Ready in 10-15 minutes';
+    /* one photo per guest at a photo booth: say it loud, in place of the line under the title */
+    if (one) {
+      $('poster-qr-title').textContent = 'Scan me for a photo magnet!';
+      $('poster-qr-sub').hidden = true; $('poster-qr-one').hidden = false;
+      $('poster-step2').textContent = 'Add your photo';
+      $('poster-step3').textContent = special ? 'Pick up before you leave' : 'Ready in 10-15 minutes';
+    }
     if (!slug) $('sign-msg').textContent = 'This sign needs an event. Go back to the staff page, open the event, and press Open QR sign to print.';
     else if (!window.QRCode) $('sign-msg').textContent = 'The QR code could not load. Check the connection and reload this page.';
     else new window.QRCode($('poster-qr'), { text: location.origin + '/e/' + slug, width: 900, height: 900, correctLevel: window.QRCode.CorrectLevel.M });
@@ -37,10 +44,17 @@
       $('how-pick').textContent = 'Add your photo';
       $('how-pick-sub').textContent = 'Take one now or use one from your phone. It becomes a 2 inch square magnet.';
     }
+    if (one) {
+      $('how-title').textContent = 'Your photo, made into a magnet';
+      $('how-sub').hidden = true; $('how-one').hidden = false;
+      $('how-pick-sub').textContent = 'Take one now or choose one from your phone. Group photo? Each person in it can get 1.';
+      $('how-pickup').textContent = 'Pick up your magnet';
+      $('how-pickup-sub').textContent = special ? 'Before the end of the event. Just tell us your name.' : 'Come back in 10-15 minutes and tell us your name.';
+    }
     /* events that take payment online: guests pay on their phone, not at the table */
     if (q.get('pay') === 'free') {
-      $('how-pay').textContent = 'Pick them up, free';
-      $('how-pay-sub').textContent = 'No payment needed. Tell us your name or order number.';
+      $('how-pay').textContent = one ? 'It is free' : 'Pick them up, free';
+      $('how-pay-sub').textContent = one ? 'No payment needed.' : 'No payment needed. Tell us your name or order number.';
     } else if (q.get('pay') !== 'table') {
       $('how-pay').textContent = 'Pay on your phone';
       $('how-pay-sub').textContent = 'Apple Pay, Google Pay or card. Paying cash? Pay at our table.';

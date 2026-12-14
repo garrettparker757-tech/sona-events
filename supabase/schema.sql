@@ -86,3 +86,8 @@ alter table public.events add column if not exists planned integer;
 -- Frame overlays (page only): importing a frame-style overlay (solid border all round, see-through middle) trims
 -- any empty margin outside the border so it fits the front edge to edge at scale 1, and an overlay that reaches the
 -- front's edge has its outermost edge stretched into the wrap zone on print sheets.
+-- Lock the overlay (migration events_overlay_locked): events.overlay_locked boolean not null default true, returned by
+-- get_event. When on, guests only move and zoom their photo; the trigger order_photos_overlay_lock clears ov_scale,
+-- ov_x, ov_y and ov_off on photos inserted for guest orders, so every magnet uses the event's placement. Staff orders
+-- and staff fixes are untouched. Events made before 2026-12-13 were set to false.
+alter table public.events add column if not exists overlay_locked boolean not null default true;

@@ -29,8 +29,10 @@
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function note(id, text, kind) { var n = $(id); n.textContent = text || ''; n.className = 'note' + (kind ? ' ' + kind : ''); }
   function guestUrl(ev) { return location.origin + '/e/' + ev.slug; }
+  /* a photo booth where each guest sends one photo: the signs say 1 magnet per person */
+  function onePer(ev) { return !!(ev && ev.booth && ev.max_magnets === 1); }
   function signUrl(ev) {
-    return '/sign.html?sign=qr&slug=' + encodeURIComponent(ev.slug) + '&name=' + encodeURIComponent(ev.name) + (ev.kind === 'private' ? '&kind=private' : '');
+    return '/sign.html?sign=qr&slug=' + encodeURIComponent(ev.slug) + '&name=' + encodeURIComponent(ev.name) + (ev.kind === 'private' ? '&kind=private' : '') + (onePer(ev) ? '&one=1' : '');
   }
   /* Database times carry more decimals than some phone browsers accept. */
   function when(s) { var t = Date.parse(String(s || '').replace(/(\.\d{3})\d+/, '$1')); return isNaN(t) ? 0 : t; }
@@ -303,11 +305,12 @@
     /* the home screen app opens new tabs in a separate browser that is not signed in, so stay in the app */
     if (asApp()) $('own-order').removeAttribute('target'); else $('own-order').setAttribute('target', '_blank');
     /* the "How it works" sign matches how this event takes payment */
-    $('sign-how').href = '/sign.html?sign=how' + (ev.free || kindOf(ev) === 'private' ? '&pay=free' : ev.pay_online && ev.show_prices !== false ? '' : '&pay=table') + (ev.booth ? '&booth=1' : '');
+    $('sign-how').href = '/sign.html?sign=how' + (ev.free || kindOf(ev) === 'private' ? '&pay=free' : ev.pay_online && ev.show_prices !== false ? '' : '&pay=table') + (ev.booth ? '&booth=1' : '') + (onePer(ev) ? '&one=1' : '') + (ev.kind === 'private' ? '&kind=private' : '');
     $('set-name').value = ev.name; $('set-max').value = ev.max_magnets; $('set-planned').value = ev.planned || '';
     $('set-welcome').value = ev.welcome || ''; $('set-contact').checked = !!ev.ask_contact;
     $('set-free').checked = !!ev.free;
     $('set-booth').checked = !!ev.booth; boothNote();
+    $('set-ovlock').checked = ev.overlay_locked !== false;
     $('set-prices').checked = ev.show_prices !== false;
     $('set-online').checked = !!ev.pay_online;
     $('set-tips').checked = ev.tips !== false;
@@ -422,7 +425,7 @@
     var free = $('set-free').checked;
     var planned = parseInt($('set-planned').value, 10);
     planned = planned >= 1 ? Math.min(planned, 100000) : null;
-    var res = await sb.from('events').update({ name: name, max_magnets: max, planned: planned, welcome: $('set-welcome').value.trim(), ask_contact: $('set-contact').checked, free: free, booth: $('set-booth').checked,
+    var res = await sb.from('events').update({ name: name, max_magnets: max, planned: planned, welcome: $('set-welcome').value.trim(), ask_contact: $('set-contact').checked, free: free, booth: $('set-booth').checked, overlay_locked: $('set-ovlock').checked,
       show_prices: free ? false : $('set-prices').checked, pay_online: free ? false : $('set-online').checked, tips: $('set-tips').checked }).eq('id', ev.id).select().single();
     btn.disabled = false;
     if (lostSession(res.error)) return;

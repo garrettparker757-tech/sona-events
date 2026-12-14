@@ -463,11 +463,21 @@
   var editor = C.attachEditor($('editor-canvas'), function () { return state.editing; }, function () { syncZoom(); syncOv(); saveDraft(); }, function () { return state.overlay; }, function () { return state.editTarget; });
   /* With an overlay, the guest picks what their finger moves: the photo, or the overlay on top of it. */
   state.editTarget = 'photo';
+  /* Lock the overlay (event setting): every magnet gets the overlay exactly as staff placed it, so guests
+     only move and zoom their photo. Staff ordering for a guest keeps the overlay tools. */
+  function ovLocked() { return !!(state.overlay && state.event && state.event.overlay_locked && !STAFF); }
+  function unlockedBits(it) { if (it && ovLocked()) { it.os = null; it.ox = null; it.oy = null; it.ovOff = false; } }
   function setTarget(t) {
-    state.editTarget = t === 'overlay' && state.overlay ? 'overlay' : 'photo';
+    state.editTarget = t === 'overlay' && state.overlay && !ovLocked() ? 'overlay' : 'photo';
     syncMode(); syncOv();
   }
   function syncOv() {
+    if (ovLocked()) {
+      unlockedBits(state.editing); state.editTarget = 'photo';
+      $('move-seg').hidden = true; $('eov-off').hidden = true; $('eov-tools').hidden = true;
+      $('editor-canvas').setAttribute('aria-label', 'Your photo with the event frame. Drag to move your photo.');
+      return;
+    }
     var it = state.editing, on = !!state.overlay, off = !!(it && it.ovOff), ovMode = on && !off && state.editTarget === 'overlay';
     $('move-seg').hidden = !on || off;
     $('eov-off').hidden = !on;
@@ -685,6 +695,7 @@
   }
   function boothDraw() {
     var it = booth.shot;
+    unlockedBits(it);
     if (!it || state.items.indexOf(it) < 0) return;
     var c = $('booth-shot'), g = c.getContext('2d');
     g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
@@ -1048,6 +1059,7 @@
       for (var attempt = 0; attempt < 3; attempt++) {
         var photos = state.items.map(function (x) {
           var row = { path: x.uploaded, qty: x.qty, zoom: x.zoom, cx: x.cx, cy: x.cy, fit: !!x.fit, fit_zoom: x.fz || 1, fit_x: x.fx == null ? 0.5 : x.fx, fit_y: x.fy == null ? 0.5 : x.fy };
+          if (ovLocked()) unlockedBits(x);
           if (state.overlay && x.ovOff) row.ov_off = true;
           else if (state.overlay && x.os != null && isFinite(x.os)) { row.ov_scale = x.os; row.ov_x = x.ox == null ? 0.5 : x.ox; row.ov_y = x.oy == null ? 0.5 : x.oy; }
           return row;
@@ -1215,7 +1227,7 @@
     document.title = ev.name + ' | Sona Magnets';
     $('event-name').textContent = ev.name;
     var one = !!ev.booth && !STAFF && ev.max_magnets === 1;
-    $('welcome').textContent = ev.welcome || (one ? (ev.kind === 'private' ? 'Your photo, made into a magnet. Pick it up before the end of the event.' : 'Your photo, made into a magnet in 10-15 minutes while you shop around.') : ev.kind === 'private' ? 'Your photos, made into magnets. Pick them up before the end of the event.' : 'Your photos, made into magnets in 10-15 minutes while you shop around.');
+    $('welcome').textContent = ev.welcome || (one ? (ev.kind === 'private' ? 'Your photo, made into a magnet. 1 magnet per person, ready before the end of the event.' : 'Your photo, made into a magnet in 10-15 minutes. 1 magnet per person.') : ev.kind === 'private' ? 'Your photos, made into magnets. Pick them up before the end of the event.' : 'Your photos, made into magnets in 10-15 minutes while you shop around.');
     var back = new URLSearchParams(location.search).get('paid');
     if (back && /^[0-9a-f-]{36}$/i.test(back)) { returnFromSquare(back); return; }
     if (isBooth() && !new URLSearchParams(location.search).get('add') && await boothAlready()) return;
