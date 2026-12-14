@@ -280,7 +280,8 @@
       <section class="card">
         <div class="row between">
           <h2>Orders</h2>
-          <div class="row">
+          <div class="row" id="orders-tools">
+            <a class="btn small primary" id="add-order" hidden>+ Add an order</a>
             <button class="btn small" type="button" id="sound-toggle" aria-pressed="false">Sound for new orders: off</button>
             <button class="btn small" type="button" id="awake-toggle" aria-pressed="true" hidden>Keep screen on: on</button>
             <p class="note" id="queue-msg" role="status"></p>
@@ -310,6 +311,10 @@
         </div>
         <ul class="orders" id="orders"></ul>
         <p class="note" id="orders-empty"></p>
+        <div class="row simplefoot" id="simple-foot" hidden>
+          <button class="btn small" type="button" id="go-setup" hidden>Setup and signs</button>
+          <button class="btn small" type="button" id="layout-toggle">Use the old layout</button>
+        </div>
       </section>
     </div>
   </div>
@@ -357,6 +362,26 @@
       <button class="btn small" type="button" id="fix-cancel" aria-label="Go back without saving these changes">Go back</button>
     </div>
     <p class="note" id="fix-msg" role="status"></p>
+    <div class="stack reprint fixorder" id="fix-order" hidden>
+      <h3>This order</h3>
+      <p class="guest-note" id="fix-note" hidden></p>
+      <div class="row copies" id="fix-copies">
+        <span>Copies to print</span>
+        <div class="qty">
+          <button type="button" id="fix-copies-less" aria-label="One fewer copy">&minus;</button>
+          <output id="fix-copies-n" aria-live="polite">1</output>
+          <button type="button" id="fix-copies-more" aria-label="One more copy">+</button>
+        </div>
+      </div>
+      <label for="fix-name">Name on the order
+        <input id="fix-name" type="text" maxlength="60" autocapitalize="words" autocomplete="off" enterkeyhint="done">
+      </label>
+      <div class="row">
+        <button class="btn small" type="button" id="fix-name-save">Save name</button>
+        <button class="btn small" type="button" id="fix-remove">Remove this order</button>
+      </div>
+      <p class="note" id="fix-order-msg" role="status"></p>
+    </div>
     <div class="stack reprint" id="fix-reprint">
       <h3 id="fix-reprint-title">Need this one again?</h3>
       <div class="row">

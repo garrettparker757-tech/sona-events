@@ -301,9 +301,10 @@
     $('sign-qr').href = signUrl(ev);
     renderPrintWith();
     /* staff's own order: same photo tools, no payment, no limit, any event status */
-    $('own-order').href = '/admin/order/' + encodeURIComponent(ev.slug) + '?staff=1';
+    $('own-order').href = $('add-order').href = '/admin/order/' + encodeURIComponent(ev.slug) + '?staff=1';
     /* the home screen app opens new tabs in a separate browser that is not signed in, so stay in the app */
-    if (asApp()) $('own-order').removeAttribute('target'); else $('own-order').setAttribute('target', '_blank');
+    [$('own-order'), $('add-order')].forEach(function (a) { if (asApp()) a.removeAttribute('target'); else { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener'); } });
+    applyLayout();
     /* the "How it works" sign matches how this event takes payment */
     $('sign-how').href = '/sign.html?sign=how' + (ev.free || kindOf(ev) === 'private' ? '&pay=free' : ev.pay_online && ev.show_prices !== false ? '' : '&pay=table') + (ev.booth ? '&booth=1' : '') + (onePer(ev) ? '&one=1' : '') + (ev.kind === 'private' ? '&kind=private' : '');
     $('set-name').value = ev.name; $('set-max').value = ev.max_magnets; $('set-planned').value = ev.planned || '';
@@ -323,6 +324,24 @@
   }
   /* Photo booth events: everyone snaps one photo in the app, so staff deal with many one-magnet orders at once. */
   function isBooth() { return !!(state.event && state.event.booth); }
+  /* Photo booth events get the simple staff layout: print first, two tabs (To print, Printed), one button per order.
+     Each device can switch back to the old layout with the button under the orders. */
+  function simpleOn() {
+    var old = false;
+    try { old = localStorage.getItem('sona-staff-layout') === 'old'; } catch (err) {}
+    return isBooth() && !old;
+  }
+  function applyLayout() {
+    var simple = simpleOn(), foot = $('simple-foot');
+    $('view-event').classList.toggle('simple', simple);
+    foot.hidden = !isBooth();
+    $('layout-toggle').textContent = simple ? 'Use the old layout' : 'Use the simple layout';
+    $('go-setup').hidden = !simple; $('add-order').hidden = !simple;
+    /* the sound and screen switches are set once, so in the simple layout they sit under the orders */
+    var home = simple ? foot : $('orders-tools'), before = simple ? foot.firstChild : $('queue-msg');
+    [$('sound-toggle'), $('awake-toggle')].forEach(function (b) { if (b.parentNode !== home) home.insertBefore(b, before); });
+    if (simple && state.filter === 'all') { state.filter = 'todo'; renderFilter(); }
+  }
   function boothNote() {
     var on = $('set-booth').checked, max = parseInt($('set-max').value, 10);
     $('set-booth-note').hidden = !on;
@@ -786,6 +805,7 @@
   function renderPrintWith() {
     var ev = state.event; if (!ev) return;
     var sel = $('print-with'), keep = ev.print_with || '', busy = document.activeElement === sel;
+    sel.parentNode.classList.toggle('unset', !keep);
     if (!busy) sel.replaceChildren();
     if (!busy) { var none = document.createElement('option'); none.value = ''; none.textContent = 'No, only this event'; sel.appendChild(none); }
     if (!busy) {
@@ -1017,6 +1037,18 @@
   Array.prototype.forEach.call(document.querySelectorAll('.seg button[data-filter]'), function (b) {
     b.addEventListener('click', function () { state.filter = b.dataset.filter; renderFilter(); renderOrders(); });
   });
+  $('layout-toggle').addEventListener('click', function () {
+    var simple = simpleOn();
+    try { if (simple) localStorage.setItem('sona-staff-layout', 'old'); else localStorage.removeItem('sona-staff-layout'); } catch (err) {}
+    state.open = {};
+    if (state.filter !== 'todo') { state.filter = 'todo'; renderFilter(); }
+    applyLayout(); renderOrders();
+    note('queue-msg', simple ? 'Old layout is back on this device.' : 'Simple layout is on.');
+  });
+  $('go-setup').addEventListener('click', function () {
+    var card = document.querySelector('#view-event .card.sign');
+    if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
   $('order-search').addEventListener('input', function () { state.query = this.value.trim().toLowerCase(); renderOrders(); });
 
   function renderOrders() {
@@ -1036,27 +1068,36 @@
     state.orders.forEach(function (o) { if (o.paid_at) collected += Number(o.paid_amount) || 0; else if (!o.staff_made) unpaid++; });
     $('st-unpaid').textContent = unpaid;
     $('st-collected').textContent = C.money(collected);
-    var labels = { todo: 'To do (' + (state.orders.length - doneCount) + ')', done: 'Picked up (' + doneCount + ')', all: 'All (' + state.orders.length + ')' };
+    var simple = simpleOn(), toPrint = state.orders.filter(function (o) { return o.status === 'new'; }).length;
+    var labels = simple ? { todo: 'To print (' + toPrint + ')', done: 'Printed (' + (state.orders.length - toPrint) + ')', all: 'All' }
+      : { todo: 'To do (' + (state.orders.length - doneCount) + ')', done: 'Picked up (' + doneCount + ')', all: 'All (' + state.orders.length + ')' };
     Array.prototype.forEach.call(document.querySelectorAll('.seg button[data-filter]'), function (b) { b.textContent = labels[b.dataset.filter]; });
 
     var q = state.query.replace(/^#/, '');
     var shown = state.orders.filter(function (o) {
       if (q) return String(o.order_no) === q || o.guest_name.toLowerCase().indexOf(q) >= 0 || (o.contact || '').toLowerCase().indexOf(q) >= 0;
+      if (simple) return (state.filter === 'done') === (o.status !== 'new');
       return state.filter === 'all' || (state.filter === 'done') === (o.status === 'done');
-    }).sort(function (a, b) { return (rank[a.status] - rank[b.status]) || (a.order_no - b.order_no); });
+    }).sort(function (a, b) {
+      /* simple layout: oldest first while waiting, and the one printed last on top once printed */
+      if (simple && a.status !== 'new' && b.status !== 'new') return (lastPrinted(b) - lastPrinted(a)) || (b.order_no - a.order_no);
+      return (rank[a.status] - rank[b.status]) || (a.order_no - b.order_no);
+    });
 
     var ul = $('orders'); ul.replaceChildren();
     $('orders-empty').textContent = shown.length ? '' :
       q ? 'No order matches "' + state.query + '".' :
       !state.orders.length ? 'No orders yet. They appear here within a few seconds of a guest sending one.' :
+      simple ? (state.filter === 'todo' ? 'Nothing is waiting to print.' : 'Nothing has been printed yet.') :
       state.filter === 'todo' ? 'Nothing left to do. Every order has been picked up.' : 'No orders have been picked up yet.';
     /* photo booth: one tap tells every guest whose magnet is printed that it is ready */
     var toTell = isBooth() ? state.orders.filter(function (o) { return o.status === 'printed' && !o.ready_at; }) : [];
-    $('booth-tools').hidden = !toTell.length;
+    $('booth-tools').hidden = !toTell.length || simple;
     $('booth-tools-text').textContent = toTell.length === 1 ? '1 printed magnet is made? Tell that guest it is ready.' : toTell.length + ' printed magnets are made? Tell those guests they are ready.';
     $('ready-all').textContent = toTell.length === 1 ? 'Tell 1 guest' : 'Tell all ' + toTell.length + ' guests';
     shown.forEach(function (o) {
       /* photo booth: dozens of one-magnet orders, so each is one slim row until More is tapped */
+      if (simple && !awaitingPay(o)) { ul.appendChild(simpleRow(o)); return; }
       if (isBooth() && !state.open[o.id] && !awaitingPay(o)) { ul.appendChild(slimRow(o)); return; }
       var li = el('li', 'order' + (o.status === 'new' ? ' waiting' : '') + (state.fresh[o.id] ? ' fresh' : ''));
       var head = el('div', 'row between');
@@ -1213,6 +1254,52 @@
     $('plan-text').textContent = over > 0 ? claimed + ' magnets claimed. That is ' + over + ' over your plan of ' + planned + '.'
       : over === 0 ? 'All ' + planned + ' planned magnets are claimed. Anything more is extra.'
       : claimed + ' of ' + planned + ' planned magnets claimed. ' + (-over) + ' to go.';
+  }
+  function lastPrinted(o) { return o.order_photos.reduce(function (t, p) { return Math.max(t, p.printed_at ? when(p.printed_at) : 0); }, 0); }
+  function toPrintCard() { var card = $('print-card'); if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  /* Simple layout: photo, name, and the one thing to do next. Tap the photo or the name for everything else. */
+  function simpleRow(o) {
+    var waiting = o.status === 'new', count = magnetsIn(o), first = o.order_photos[0], one = o.order_photos.length === 1;
+    var partly = waiting && o.order_photos.some(function (p) { return p.printed_at; });
+    var busy = waiting && o.order_photos.some(heldElsewhere);
+    var li = el('li', 'order slim simple' + (waiting ? ' waiting' : ''));
+    function open() { if (first) openFix(o, first); }
+    var t = el('button', 'thumb' + (waiting ? '' : ' printed')); t.type = 'button';
+    t.title = 'Open this order'; t.setAttribute('aria-label', 'Open the order for ' + o.guest_name);
+    var cv = document.createElement('canvas'); cv.width = cv.height = 132;
+    if (first) photoThumb(first.path).then(function (pic) { drawFramed(cv, pic, framing(first), true); }).catch(function () { t.title = 'Photo could not load'; });
+    t.appendChild(cv);
+    if (count > 1) t.appendChild(el('span', null, 'x' + count));
+    t.addEventListener('click', open);
+    li.appendChild(t);
+    var mid = el('div', 'slimwho');
+    mid.addEventListener('click', open);
+    var who = el('div', 'row');
+    who.appendChild(el('strong', null, o.guest_name));
+    who.appendChild(el('span', 'no', '#' + o.order_no));
+    mid.appendChild(who);
+    var size = one && count > 1 ? count + ' copies' : plural(count, 'magnet'), at = lastPrinted(o);
+    var line = el('div', 'row');
+    line.appendChild(el('span', 'note', waiting ? size + (partly ? ', partly printed' : '')
+      : 'Printed' + (at ? ' ' + new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '') + (count > 1 ? ', ' + size : '')));
+    if (busy) line.appendChild(el('span', 'chip held', 'On another device'));
+    if (priced() && !o.staff_made && !o.paid_at) line.appendChild(el('span', 'chip unpaid', 'Not paid'));
+    if (o.note) line.appendChild(el('span', 'chip online', 'Note'));
+    if (state.over && state.over[o.id]) line.appendChild(el('span', 'chip held', 'Over plan'));
+    mid.appendChild(line);
+    li.appendChild(mid);
+    var act = el('div', 'slimact'), go = el('button', 'btn small', waiting ? 'Print now' : 'Reprint'); go.type = 'button';
+    go.disabled = busy;
+    go.title = waiting ? 'Prints this order by itself, without waiting for a full sheet' : one ? 'Prints 1 more copy of this magnet' : 'Prints this order again';
+    go.setAttribute('aria-label', (waiting ? 'Print the order for ' : 'Reprint the order for ') + o.guest_name);
+    go.addEventListener('click', function () {
+      /* a magnet that came out wrong needs one more copy, not the whole group again */
+      if (!waiting && one) makeSheets('photo', o, first); else makeSheets('order', o);
+      toPrintCard();
+    });
+    act.appendChild(go);
+    li.appendChild(act);
+    return li;
   }
   /* One line per order for photo booth events: photo, number, name, where it stands, and the next step. */
   function slimRow(o) {
@@ -1514,11 +1601,73 @@
     note('queue-msg', 'That photo from order #' + order.order_no + ' is back in the print queue. It prints with the next sheet.');
     if (order.status !== 'new') setOrder(order, { status: 'new' }); else loadOrders();
   });
+  /* Simple layout: the photo screen is also where an order's copies and name are changed, or the order removed. */
+  function fixOrderUi() {
+    var fx = state.fixing, box = $('fix-order');
+    box.hidden = !fx || !simpleOn();
+    if (box.hidden) return;
+    var o = fx.order, p = fx.photo, open = o.status === 'new' && !p.printed_at && !heldElsewhere(p);
+    $('fix-note').hidden = !o.note; $('fix-note').textContent = o.note ? 'Note: ' + o.note : '';
+    $('fix-copies').hidden = !open;
+    $('fix-copies-n').textContent = String(p.qty);
+    $('fix-copies-less').disabled = p.qty <= 1; $('fix-copies-more').disabled = p.qty >= 100;
+    if (document.activeElement !== $('fix-name')) $('fix-name').value = o.guest_name;
+    $('fix-remove').hidden = !!o.paid_at || o.order_photos.some(function (x) { return x.printed_at || heldElsewhere(x); });
+  }
+  async function fixCopies(by) {
+    var fx = state.fixing; if (!fx || fx.copying) return;
+    var n = Math.max(1, Math.min(100, fx.photo.qty + by)); if (n === fx.photo.qty) return;
+    fx.copying = true;
+    var r = await sb.from('order_photos').update({ qty: n }).eq('id', fx.photo.id).is('printed_at', null);
+    fx.copying = false;
+    if (lostSession(r.error)) { closeFix(); return; }
+    if (r.error) { note('fix-order-msg', 'That did not save. Try again.', 'bad'); return; }
+    fx.photo.qty = n;
+    note('fix-order-msg', plural(n, 'copy').replace('copys', 'copies') + ' will print.', 'good');
+    if (state.fixing === fx) fixOrderUi();
+    loadOrders();
+  }
+  $('fix-copies-less').addEventListener('click', function () { fixCopies(-1); });
+  $('fix-copies-more').addEventListener('click', function () { fixCopies(1); });
+  async function fixRename() {
+    var fx = state.fixing; if (!fx) return;
+    var name = $('fix-name').value.trim().slice(0, 60);
+    if (!name) { note('fix-order-msg', 'Type a name first.', 'bad'); return; }
+    if (name === fx.order.guest_name) { note('fix-order-msg', 'That is already the name.'); return; }
+    var r = await sb.from('orders').update({ guest_name: name }).eq('id', fx.order.id);
+    if (lostSession(r.error)) { closeFix(); return; }
+    if (r.error) { note('fix-order-msg', 'That did not save. Try again.', 'bad'); return; }
+    fx.order.guest_name = name;
+    if (state.fixing === fx) $('fix-title').textContent = 'Order for ' + name;
+    note('fix-order-msg', 'Name saved.', 'good');
+    loadOrders();
+  }
+  $('fix-name-save').addEventListener('click', fixRename);
+  $('fix-name').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); fixRename(); } });
+  $('fix-remove').addEventListener('click', async function () {
+    var fx = state.fixing; if (!fx) return;
+    var o = fx.order;
+    if (o.paid_at || o.order_photos.some(function (p) { return p.printed_at; })) return;
+    if (!window.confirm('Remove the order for ' + o.guest_name + '? It will not print, and the photo is deleted. The guest can send a new one.')) return;
+    var paths = o.order_photos.map(function (p) { return p.path; }).filter(Boolean);
+    var r = await sb.from('orders').delete().eq('id', o.id).is('paid_at', null);
+    if (lostSession(r.error)) { closeFix(); return; }
+    if (r.error) { note('fix-order-msg', 'That did not save. Try again.', 'bad'); return; }
+    if (paths.length) sb.storage.from('uploads').remove(paths).then(function () {}, function () {});
+    closeFix();
+    note('queue-msg', 'The order for ' + o.guest_name + ' was removed.');
+    loadOrders();
+  });
   async function openFix(order, photo) {
-    note('fix-msg', '');
+    note('fix-msg', ''); note('fix-order-msg', '');
     var all = order.order_photos, at = all.indexOf(photo);
     $('fix-who').textContent = 'Order #' + order.order_no + ' for ' + order.guest_name + (all.length > 1 ? ', photo ' + (at + 1) + ' of ' + all.length : '') + '.' +
       (photo.printed_at ? ' Already printed, so reprint it below after saving.' : '') + ' Each photo is stored the moment you save it.';
+    $('fix-title').textContent = 'Fix this photo';
+    if (simpleOn()) {
+      $('fix-title').textContent = 'Order for ' + order.guest_name;
+      $('fix-who').textContent = (all.length > 1 ? 'Photo ' + (at + 1) + ' of ' + all.length + '. ' : '') + 'Drag the photo to move it, then tap Save.' + (photo.printed_at ? ' Already printed, so reprint it below after saving.' : '');
+    }
     /* reprint just this one: a magnet that came out wrong does not need the whole order again */
     $('fix-print').textContent = photo.printed_at ? 'Print 1 copy of this photo now' : 'Print just this photo now';
     $('fix-requeue').hidden = !(photo.printed_at && order.status !== 'done');
@@ -1536,7 +1685,7 @@
       state.fixing.saved = fixKey(state.fixing.item);
       state.fixTarget = 'photo';
       $('fix').hidden = false;
-      fixEditor.draw(); fixButtons();
+      fixEditor.draw(); fixButtons(); fixOrderUi();
     } catch (err) { note('queue-msg', 'That photo could not be opened. Check the connection and try again.', 'bad'); }
   }
   /* dir is +1 or -1. A fitted photo has a short zoom range, so it moves in quarters of that range. */

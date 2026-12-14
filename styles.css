@@ -436,3 +436,23 @@ body.ringing::after { content: ''; position: fixed; top: 0; right: 0; bottom: 0;
 .poster-steps small[hidden] { display: none; }
 .poster.withsteps .poster-qr img, .poster.withsteps .poster-qr canvas { width: 2.25in; height: 2.25in; }
 .poster.withsteps .poster-logo { width: 1.4in; height: 1.4in; }
+
+/* Simple staff layout for photo booth events: print first, To print and Printed tabs, one button per order */
+.simplefoot { flex-wrap: wrap; gap: 8px; padding-top: 14px; margin-top: 4px; border-top: 2px dashed rgba(27, 31, 59, 0.25); }
+.simplefoot[hidden], #add-order[hidden], #go-setup[hidden] { display: none; }
+.grid2.simple .stats, .grid2.simple #new-bar, .grid2.simple .printwith.unset, .grid2.simple .seg button[data-filter="all"] { display: none; }
+.grid2.simple #print-card.readytoprint #mini, .grid2.simple #print-card.readytoprint #sheet-text { display: none; }
+.grid2.simple .seg.small { display: flex; flex: 1 1 100%; }
+.grid2.simple .seg.small button { flex: 1 1 0; padding: 11px 8px; font-size: 1rem; }
+.grid2.simple .search { flex: 1 1 100%; max-width: none; }
+.order.simple { grid-template-columns: 60px minmax(0, 1fr) auto; }
+.order.simple .thumb { width: 60px; height: 60px; }
+.order.simple .thumb.printed { opacity: 1; }
+.order.simple .slimwho { cursor: pointer; align-self: stretch; justify-content: center; }
+.order.simple .slimwho strong { font-size: 1.08rem; }
+.order.simple .no { font-size: 0.9rem; opacity: 0.55; }
+.order.simple .slimwho .note { margin: 0; }
+.order.simple .slimact .btn { min-height: 44px; padding: 10px 16px; white-space: nowrap; }
+.fixorder label { display: flex; flex-direction: column; gap: 4px; font-weight: 700; }
+@media (max-width: 820px) { .grid2.simple > .card.sign { order: 2; } }
+@media (min-width: 821px) { #go-setup { display: none; } }
