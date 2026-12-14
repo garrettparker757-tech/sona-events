@@ -1242,6 +1242,9 @@
         unpay.addEventListener('click', function () { setOrder(o, { paid_at: null, paid_amount: null }); });
         actions.appendChild(unpay);
       }
+      var gone = el('button', 'btn small danger', 'Remove order'); gone.type = 'button';
+      gone.addEventListener('click', function () { removeOrder(o); });
+      actions.appendChild(gone);
       if (isBooth()) {
         var less = el('button', 'btn small', 'Show less'); less.type = 'button';
         less.addEventListener('click', function () { delete state.open[o.id]; renderOrders(); });
@@ -1664,7 +1667,7 @@
     $('fix-copies-n').textContent = String(p.qty);
     $('fix-copies-less').disabled = p.qty <= 1; $('fix-copies-more').disabled = p.qty >= 100;
     if (document.activeElement !== $('fix-name')) $('fix-name').value = o.guest_name;
-    $('fix-remove').hidden = !!o.paid_at || o.order_photos.some(function (x) { return x.printed_at || heldElsewhere(x); });
+    $('fix-remove').hidden = false;
     $('fix-skip').hidden = o.status !== 'new' || o.order_photos.some(heldElsewhere);
   }
   /* off the sheet without printing: for an order added back by mistake, or one already made another way */
@@ -1708,20 +1711,26 @@
   }
   $('fix-name-save').addEventListener('click', fixRename);
   $('fix-name').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); fixRename(); } });
-  $('fix-remove').addEventListener('click', async function () {
-    var fx = state.fixing; if (!fx) return;
-    var o = fx.order;
-    if (o.paid_at || o.order_photos.some(function (p) { return p.printed_at; })) return;
-    if (!window.confirm('Remove the order for ' + o.guest_name + '? It will not print, and the photo is deleted. The guest can send a new one.')) return;
-    var paths = o.order_photos.map(function (p) { return p.path; }).filter(Boolean);
-    var r = await sb.from('orders').delete().eq('id', o.id).is('paid_at', null);
-    if (lostSession(r.error)) { closeFix(); return; }
-    if (r.error) { note('fix-order-msg', 'That did not save. Try again.', 'bad'); return; }
-    if (paths.length) sb.storage.from('uploads').remove(paths).then(function () {}, function () {});
-    closeFix();
-    tell('The order for ' + o.guest_name + ' was removed.');
-    loadOrders();
+  $('fix-remove').addEventListener('click', function () {
+    var fx = state.fixing; if (fx) removeOrder(fx.order, 'fix-order-msg');
   });
+  /* Remove any order for good (test orders, duplicates, mistakes), after a clear question first. */
+  async function removeOrder(o, msgId) {
+    var n = magnetsIn(o), printed = o.order_photos.some(function (p) { return p.printed_at; });
+    var why = [printed ? 'It has already been printed.' : 'It has not been printed yet.'];
+    if (o.paid_at) why.push('It is marked paid' + (o.paid_amount != null ? ' (' + C.money(Number(o.paid_amount)) + ')' : '') + (o.square_payment_id ? '. The payment stays in Square, so refund it there if you need to.' : '.'));
+    if (!window.confirm('Remove order #' + o.order_no + ' for ' + o.guest_name + ' (' + plural(n, 'magnet') + ') for good?\n\n' + why.join(' ') +
+      (printed ? ' Its photos are deleted and it leaves the order list.' : ' Its photos are deleted and it will not print.') + ' This cannot be undone.')) return;
+    var paths = o.order_photos.map(function (p) { return p.path; }).filter(Boolean);
+    var r = await sb.from('orders').delete().eq('id', o.id).select('id');
+    if (lostSession(r.error)) { closeFix(); return; }
+    if (r.error || (r.data && !r.data.length)) { note(msgId || 'queue-msg', 'That order could not be removed. Try again.', 'bad'); return; }
+    if (paths.length) sb.storage.from('uploads').remove(paths).then(function () {}, function () {});
+    if (state.fixing && state.fixing.order.id === o.id) closeFix();
+    delete state.open[o.id];
+    tell('Order #' + o.order_no + ' for ' + o.guest_name + ' was removed.');
+    loadOrders();
+  }
   async function openFix(order, photo) {
     note('fix-msg', ''); note('fix-order-msg', '');
     var all = order.order_photos, at = all.indexOf(photo);
