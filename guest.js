@@ -817,7 +817,6 @@
   function boothDone() {
     var on = isBooth();
     $('done-nobox').hidden = on;
-    $('another-box').hidden = !(on && canAnother());
     if (on) { $('again').hidden = true; $('add-more').hidden = true; $('pay-again-note').textContent = 'Paying with cash instead? Bring it to the Sona Magnets table and tell us your name. We start your magnet as soon as you have paid.'; }
     var k = on ? keepLoad() : null, box = $('keep-pics');
     $('keep').hidden = !k;
@@ -855,8 +854,9 @@
     } catch (err) {}
     note('keep-msg', 'Look in your downloads. Or press and hold the picture, then tap Save to Photos (or Download image).');
   });
-  /* Photo booth: each phone may make up to per_phone magnets (one order each). Extra ones are offered only while
-     the event is under its planned total, so everyone can still get a first one. */
+  /* Photo booth: each phone may make up to per_phone magnets (one order each). There is no button for another:
+     scanning the QR code again opens the camera while the phone is under its limit and the event is under its
+     planned total, so everyone can still get a first one. */
   function phoneKey() { return 'sona-phone-' + slug; }
   function phoneSent() {
     var day = 12 * 3600 * 1000;
@@ -869,10 +869,6 @@
   function perPhone() { return (state.event && state.event.per_phone) || 1; }
   function extrasGone() { var ev = state.event; return !!(ev && ev.planned && (ev.claimed || 0) >= ev.planned); }
   function canAnother() { return isBooth() && perPhone() > 1 && phoneSent() >= 1 && phoneSent() < perPhone() && !extrasGone(); }
-  $('another').addEventListener('click', function () {
-    try { sessionStorage.setItem('sona-another-' + slug, '1'); } catch (err) {}
-    location.reload();
-  });
   /* One order per guest: coming back to the page shows the order they already sent, not the camera. */
   async function boothAlready() {
     var saved = null;
@@ -888,8 +884,7 @@
     $('done-hello').textContent = p && p.status === 'done' ? 'Enjoy your magnet, ' + saved.name + '!' : 'Your photo is in, ' + saved.name + '!';
     $('done-totalbox').hidden = true; $('pay-again').hidden = true; $('pay-phone-box').hidden = true;
     state.myCount = saved.count || 1;
-    /* no talk of how many a guest may have: just where their magnet is */
-    $('done-text').textContent = p && p.status === 'done' ? 'Your magnet is already picked up.' : 'Your magnet is on the way. ' + doneText(saved.count, false, true);
+    $('done-text').textContent = 'It is one ' + (oneMagnet() ? 'magnet' : 'order') + ' per guest at this event, and yours is ' + (p && p.status === 'done' ? 'already picked up.' : 'on the way. ' + doneText(saved.count, false, true));
     $('last-order').hidden = true;
     show('view-done');
     track(saved.id);
@@ -1255,13 +1250,12 @@
     state.event = ev;
     document.title = ev.name + ' | Sona Magnets';
     $('event-name').textContent = ev.name;
-    var one = !!ev.booth && !STAFF && ev.max_magnets === 1 && (ev.per_phone || 1) <= 1;
-    $('welcome').textContent = ev.welcome || (one || ev.booth ? (ev.kind === 'private' ? 'Your photo, made into a magnet. Ready before the end of the event.' : 'Your photo, made into a magnet in 10-15 minutes.') : ev.kind === 'private' ? 'Your photos, made into magnets. Pick them up before the end of the event.' : 'Your photos, made into magnets in 10-15 minutes while you shop around.');
+    var one = !!ev.booth && !STAFF && ev.max_magnets === 1;
+    $('welcome').textContent = ev.welcome || (one ? (ev.kind === 'private' ? 'Your photo, made into a magnet. 1 magnet per person, ready before the end of the event.' : 'Your photo, made into a magnet in 10-15 minutes. 1 magnet per person.') : ev.kind === 'private' ? 'Your photos, made into magnets. Pick them up before the end of the event.' : 'Your photos, made into magnets in 10-15 minutes while you shop around.');
     var back = new URLSearchParams(location.search).get('paid');
     if (back && /^[0-9a-f-]{36}$/i.test(back)) { returnFromSquare(back); return; }
-    var another = false;
-    try { another = sessionStorage.getItem('sona-another-' + slug) === '1'; sessionStorage.removeItem('sona-another-' + slug); } catch (err) {}
-    another = another && canAnother();
+    /* scanning again while this phone is under its limit: a fresh magnet, not the last page */
+    var another = canAnother();
     if (isBooth() && !another && !new URLSearchParams(location.search).get('add') && await boothAlready()) return;
     if (ev.status !== 'live') { closed('Orders are closed', 'This event is not taking photo orders right now. Please ask us at the Sona Magnets table.'); return; }
     $('contact-wrap').hidden = !ev.ask_contact;
