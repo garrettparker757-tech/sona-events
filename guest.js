@@ -630,16 +630,15 @@
     $('booth-tag').hidden = mode !== 'review';
     $('booth-review').hidden = mode !== 'review';
     $('booth-native').hidden = !(mode === 'start' && booth.failed);
-    /* switch between the camera and a photo from the phone at any point, both ways */
-    var picked = mode === 'review' && !(booth.shot && booth.shot.snapped);
+    /* a way out at any point: back to the first screen, to take a photo or choose one from the phone */
     $('booth-switch').hidden = mode === 'start';
+    $('booth-exit-text').textContent = mode === 'live' ? 'Go back' : 'Start over';
+    $('booth-exit').setAttribute('aria-label', 'Go back to the start: take a photo or choose one from your phone');
     /* camera on: the switch takes the help line's place, so the square and shutter fit too */
     $('booth-help').hidden = mode === 'live';
-    /* camera on: above the square, next to the shutter. Photo on screen: under Use, Retake and Adjust */
+    /* camera on: above the square, near the shutter. Photo on screen: under Use, Retake and Adjust */
     var sw = $('booth-switch'), at = mode === 'live' ? $('booth-frame') : $('booth-review').nextSibling;
     if (sw.nextSibling !== at) sw.parentNode.insertBefore(sw, at);
-    $('booth-sw-pick').hidden = picked;
-    $('booth-sw-cam').hidden = !picked;
     $('booth-back').hidden = mode === 'review' || boothSingle() || !state.items.length;
     $('booth-step').textContent = boothQuick() ? 'Step 1 of 2' : 'Step 1 of 3';
     var snapped = !!(booth.shot && booth.shot.snapped);
@@ -793,7 +792,7 @@
     boothDrop();
     boothLive(!booth.failed);
   });
-  $('booth-sw-cam').addEventListener('click', function () { boothDrop(); boothLive(true); });
+  $('booth-exit').addEventListener('click', function () { boothDrop(); boothStop(); boothLive(false); window.scrollTo(0, 0); });
   $('booth-adjust').addEventListener('click', function () { if (booth.shot) openEditor(booth.shot); });
   $('booth-use').addEventListener('click', function () {
     if (boothSingle()) { goName(); return; }
