@@ -630,6 +630,11 @@
     $('booth-tag').hidden = mode !== 'review';
     $('booth-review').hidden = mode !== 'review';
     $('booth-native').hidden = !(mode === 'start' && booth.failed);
+    /* switch between the camera and a photo from the phone at any point, both ways */
+    var picked = mode === 'review' && !(booth.shot && booth.shot.snapped);
+    $('booth-switch').hidden = mode === 'start';
+    $('booth-sw-pick').hidden = picked;
+    $('booth-sw-cam').hidden = !picked;
     $('booth-back').hidden = mode === 'review' || boothSingle() || !state.items.length;
     $('booth-step').textContent = boothQuick() ? 'Step 1 of 2' : 'Step 1 of 3';
     var snapped = !!(booth.shot && booth.shot.snapped);
@@ -638,7 +643,7 @@
       : mode === 'live' ? 'Line it up in the square. This is how your magnet will look.'
       : 'Take a new photo right here, or choose one that is already on your phone. It becomes a 2 inch square magnet.';
     $('booth-use').textContent = boothSingle() ? 'Love it! Use this photo' : 'Use this photo';
-    $('booth-retake').textContent = snapped ? 'Retake' : 'New photo';
+    $('booth-retake').textContent = snapped ? 'Retake' : 'Choose another';
     /* keep the picture and its buttons on screen together, without scrolling */
     if (mode !== 'start') { try { $('booth-step').scrollIntoView({ block: 'start' }); } catch (err) {} }
   }
@@ -763,18 +768,27 @@
     boothStart();
   });
   $('booth-file').addEventListener('change', function () { var f = this.files && this.files[0]; this.value = ''; if (f) boothTake(f, true); });
+  /* the photo on screen gives way to a new one (only once a new one is really chosen) */
+  function boothDrop() {
+    var it = booth.shot; booth.shot = null;
+    if (it) { state.items = state.items.filter(function (x) { return x !== it; }); draftDropPhoto(it.id); saveDraft(); }
+  }
   $('booth-pick').addEventListener('change', async function () {
     var f = this.files && this.files[0]; this.value = '';
     if (!f) return;
+    if (!$('booth-review').hidden) boothDrop();
     note('booth-msg', 'Getting your photo ready.');
     await boothTake(f, false);
   });
   /* Retake goes straight back to the camera; a photo from the phone goes back to the two choices */
   $('booth-retake').addEventListener('click', function () {
-    var it = booth.shot, snapped = !!(it && it.snapped); booth.shot = null;
-    if (it) { state.items = state.items.filter(function (x) { return x !== it; }); draftDropPhoto(it.id); saveDraft(); }
-    boothLive(snapped && !booth.failed);
+    var it = booth.shot, snapped = !!(it && it.snapped);
+    /* a photo from the phone: straight to the phone's photos again, and it stays if they back out */
+    if (!snapped) { $('booth-pick').click(); return; }
+    boothDrop();
+    boothLive(!booth.failed);
   });
+  $('booth-sw-cam').addEventListener('click', function () { boothDrop(); boothLive(true); });
   $('booth-adjust').addEventListener('click', function () { if (booth.shot) openEditor(booth.shot); });
   $('booth-use').addEventListener('click', function () {
     if (boothSingle()) { goName(); return; }

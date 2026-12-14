@@ -467,3 +467,5 @@ body.ringing::after { content: ''; position: fixed; top: 0; right: 0; bottom: 0;
 .poster.withsteps .poster-qr { margin-bottom: 0.1in; }
 .planbar .plantools { gap: 8px; align-items: center; flex-wrap: wrap; }
 .planbar .plantools .note { margin: 0; font-weight: 600; flex: 1 1 100%; }
+/* photo booth: switch between the camera and a photo from the phone */
+.boothswitch { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
