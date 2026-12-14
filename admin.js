@@ -611,6 +611,8 @@
       $('sheet-ready-text').textContent = full === 1 ? 'Full sheet ready to print' : full + ' full sheets ready to print';
       var extra = n - full * per;
       $('sheet-ready-sub').textContent = extra > 0 ? plural(extra, 'more magnet') + ' waiting for the next sheet.' : 'Tap Print full sheets.';
+      /* simple layout: say plainly what is full and what is still filling, so printing it or waiting is an easy call */
+      if (simpleOn()) $('sheet-ready-sub').textContent = extra > 0 ? 'The next sheet has ' + extra + ' of ' + per + ' so far. Print it too, or let it fill up.' : 'Nothing else is waiting.';
     }
     /* one alert each time another sheet fills up */
     if (full > (state.sheetsRung || 0)) sheetAlarm();
@@ -1038,8 +1040,9 @@
       var spots = missing + (missing === 1 ? ' spot' : ' spots') + ' empty';
       if (rest) {
         all.className = 'btn' + (full ? ' small' : '');
-        all.textContent = full ? 'Print all ' + waiting + ' now (' + spots + ' on the last sheet)' : 'Print ' + (waiting === 1 ? 'this 1' : 'these ' + waiting) + ' now (' + spots + ')';
+        all.textContent = full ? 'Print everything: ' + waiting + ' on ' + plural(sheets + 1, 'sheet') + ' (' + spots + ')' : 'Print ' + (waiting === 1 ? 'this 1' : 'these ' + waiting) + ' now (' + spots + ')';
       }
+      if (full) one.textContent = sheets === 1 ? 'Print the full sheet (' + full + ')' : 'Print the ' + sheets + ' full sheets (' + full + ')';
       if (waiting && !full) $('sheet-text').textContent = waiting + ' of ' + per + ' on this sheet. Print it now, or fill the ' + (missing === 1 ? 'empty spot' : missing + ' empty spots') + ' first.';
     }
   }
