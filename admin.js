@@ -305,6 +305,7 @@
     /* the home screen app opens new tabs in a separate browser that is not signed in, so stay in the app */
     [$('own-order'), $('add-order')].forEach(function (a) { if (asApp()) a.removeAttribute('target'); else { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener'); } });
     applyLayout();
+    renderLast();
     /* the "How it works" sign matches how this event takes payment */
     $('sign-how').href = '/sign.html?sign=how' + (ev.free || kindOf(ev) === 'private' ? '&pay=free' : ev.pay_online && ev.show_prices !== false ? '' : '&pay=table') + (ev.booth ? '&booth=1' : '') + (onePer(ev) ? '&one=1' : '') + (ev.kind === 'private' ? '&kind=private' : '');
     $('set-name').value = ev.name; $('set-max').value = ev.max_magnets; $('set-planned').value = ev.planned || ''; $('set-perphone').value = ev.per_phone || 1;
@@ -2141,7 +2142,7 @@
       $('ready-save').href = url; $('ready-save').download = 'sona-sheets-' + Date.now() + '.pdf';
       $('ready-hint').textContent = HINT_BEFORE;
       $('ready-discard').hidden = false; $('ready-mark').hidden = true; $('ready-done').hidden = true;
-      $('ready').hidden = false;
+      $('ready').hidden = false; $('last-sheet').hidden = true;
       note('print-msg', '');
       if (opened) markPending(); else { renderOrders(); loadOrders(); }
     } catch (err) {
@@ -2195,6 +2196,7 @@
       return;
     }
     $('ready-mark').hidden = true;
+    keepLast(pend);
     /* count the paper for the end-of-night summary */
     var otherId = state.partner ? state.partner.event.id : null, theirs = 0;
     pend.rows.forEach(function (r) { if (otherId && r.ev && r.ev.id === otherId) theirs += r.photo.qty; });
@@ -2235,8 +2237,37 @@
   $('ready-open').addEventListener('click', function () { markPending(); });
   $('ready-save').addEventListener('click', function () { markPending(); });
   $('ready-mark').addEventListener('click', function () { markPending(); });
-  $('ready-discard').addEventListener('click', function () { discardPending(); renderOrders(); });
-  $('ready-done').addEventListener('click', function () { $('ready').hidden = true; renderOrders(); });
+  $('ready-discard').addEventListener('click', function () { discardPending(); renderOrders(); renderLast(); });
+  $('ready-done').addEventListener('click', function () { $('ready').hidden = true; renderOrders(); renderLast(); });
+  /* Reprint last sheet: the same PDF again, exactly as printed. Nothing in the orders changes.
+     Kept on this device: the file itself until the page reloads, and its link (good for 12 hours) after that. */
+  function lastKey() { return 'sona-last-sheet-' + (state.event ? state.event.id : ''); }
+  function keepLast(pend) {
+    var href = $('ready-open').href;
+    /* no saved link (offline): a copy of the file of its own, so clearing this print's copy does not break it */
+    if (!href || href.indexOf('blob:') === 0) href = pend.file ? URL.createObjectURL(pend.file) : href;
+    state.lastSheet = { eventId: state.event && state.event.id, href: href, file: pend.file, magnets: pend.magnets, sheets: pend.sheets, at: Date.now() };
+    try { if (href && href.indexOf('blob:') !== 0) localStorage.setItem(lastKey(), JSON.stringify({ href: href, magnets: pend.magnets, sheets: pend.sheets, at: state.lastSheet.at })); } catch (err) {}
+    renderLast();
+  }
+  function renderLast() {
+    var ev = state.event, last = state.lastSheet && ev && state.lastSheet.eventId === ev.id ? state.lastSheet : null;
+    if (!last && ev) {
+      try { var k = JSON.parse(localStorage.getItem(lastKey()) || 'null'); if (k && Date.now() - k.at < 11.5 * 3600 * 1000) last = k; } catch (err) {}
+    }
+    $('last-sheet').hidden = !last || !$('ready').hidden;
+    if (!last) return;
+    var share = !!(last.file && asApp() && canSharePdf(last.file));
+    $('last-share').hidden = !share; $('last-open').hidden = share;
+    if (last.href) $('last-open').href = last.href;
+    $('last-text').textContent = 'Prints the same PDF again: ' + plural(last.magnets || 0, 'magnet') + ' on ' + plural(last.sheets || 1, 'sheet') +
+      ', from ' + new Date(last.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. The orders stay as they are.' +
+      ((last.sheets || 1) > 1 ? ' Only need one page? Pick it in the print screen.' : '');
+  }
+  $('last-share').addEventListener('click', function () {
+    var last = state.lastSheet; if (!last || !last.file) return;
+    navigator.share({ files: [last.file], title: 'Sona Magnets sheet' }).catch(function () {});
+  });
 
   /* ---------- table signs: one tap makes the sign a PDF and opens it in a new tab ---------- */
   var signState = { busy: false, file: null, url: null };

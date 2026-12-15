@@ -273,6 +273,14 @@
             <button class="btn small" type="button" id="ready-done" hidden>Done</button>
           </div>
         </div>
+        <!-- the PDF printed last, to print again exactly as it was (a jam, a smudge, the wrong paper) -->
+        <div class="lastsheet" id="last-sheet" hidden>
+          <div class="row">
+            <a class="btn" id="last-open" target="_blank" rel="noopener">Reprint last sheet</a>
+            <button class="btn" type="button" id="last-share" hidden>Reprint last sheet</button>
+          </div>
+          <p class="note" id="last-text"></p>
+        </div>
         <details class="fold">
           <summary>Printing checklist</summary>
           <ol class="checklist">

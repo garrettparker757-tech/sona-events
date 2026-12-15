@@ -480,3 +480,6 @@ body.ringing::after { content: ''; position: fixed; top: 0; right: 0; bottom: 0;
 .claimedtext { display: flex; flex-direction: column; gap: 2px; }
 .claimedtext b { font-size: 1.05rem; }
 .claimedtext small { font-size: 0.9rem; opacity: 0.75; }
+/* Reprint last sheet, under the print buttons */
+.lastsheet { margin-top: 10px; padding-top: 10px; border-top: 2px dashed rgba(27, 31, 59, 0.2); }
+.lastsheet .note { margin: 6px 0 0; }
