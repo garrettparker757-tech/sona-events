@@ -502,3 +502,13 @@ body.ringing::after { content: ''; position: fixed; top: 0; right: 0; bottom: 0;
 .qty.mini output { min-width: 20px; font-size: 0.95rem; }
 .tileqty { font-size: 0.8rem; font-weight: 800; opacity: 0.7; line-height: 28px; }
 .thumbs { gap: 10px 8px; }
+
+/* Print history: a sheet drawn by an older version */
+.histrow.old { border-color: rgba(192, 57, 43, 0.45); }
+.histtext .note.bad { color: #A3281B; }
+.stalebar p { font-weight: 700; }
+/* simple layout: the big claimed count above the orders is the only one */
+.grid2.simple #plan { display: none; }
+.grid2.simple #plan-tools { margin: 0 0 6px; }
+.plantools[hidden] { display: none; }
+.grid2.simple #plan-since { display: none; }

@@ -90,6 +90,9 @@
   /* slots: one entry per printed magnet. image(slot) -> JPEG data URL, key(slot) -> stable id, label(slot) -> text or ''. */
   function buildPdf(T, slots, fns, infoPrefix) {
     var doc = new window.jspdf.jsPDF({ unit: 'in', format: 'letter', orientation: 'portrait', compress: true });
+    /* ask PDF viewers to print at actual size, not shrunk to fit (Preview and Acrobat honour it; iPhone and iPad
+       follow the paper size picked in the print screen, so the 2 inch line is the real check) */
+    try { if (doc.viewerPreferences) doc.viewerPreferences({ PrintScaling: 'None' }); } catch (err) {}
     var G = geometry(T), pages = paginate(slots, G.per);
     pages.forEach(function (page, p) {
       if (p > 0) doc.addPage('letter', 'portrait');

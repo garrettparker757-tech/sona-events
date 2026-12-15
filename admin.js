@@ -17,6 +17,16 @@
     if (!id || id.length < 8) { id = 'dev-' + C.uuid(); try { localStorage.setItem('sona-device', id); } catch (err) {} }
     return id.slice(0, 64);
   })();
+  /* What kind of device this is, printed small on each sheet so a sheet that came out wrong can be traced.
+     An iPad reports itself as a Mac, so a Mac with a touch screen is an iPad. */
+  var DEVICE_KIND = (function () {
+    var ua = navigator.userAgent || '';
+    if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'iPad';
+    if (/iPhone/.test(ua)) return 'iPhone';
+    if (/Android/.test(ua)) return 'Android';
+    return /Mac/.test(ua) ? 'Mac' : 'computer';
+  })();
+  var DRAW = (window.SONA && window.SONA.draw) || 1;
   var HOLD_MS = 5 * 60 * 1000;
   var TITLE = 'Sona Events staff';
 
@@ -342,11 +352,17 @@
     /* the sound and screen switches are set once, so in the simple layout they sit under the orders */
     var home = simple ? foot : $('orders-tools'), before = simple ? foot.firstChild : $('queue-msg');
     [$('sound-toggle'), $('awake-toggle')].forEach(function (b) { if (b.parentNode !== home) home.insertBefore(b, before); });
+    /* one claimed count, not two: in the simple layout Reset sits under the big count above the orders */
+    var tools = $('plan-tools'), line = $('claimed-line');
+    if (simple && tools.previousElementSibling !== line) line.parentNode.insertBefore(tools, line.nextSibling);
+    if (!simple && tools.parentNode !== $('plan')) $('plan').appendChild(tools);
+    renderSound();
     if (simple && state.filter === 'all') { state.filter = 'todo'; renderFilter(); }
   }
   function boothNote() {
     var on = $('set-booth').checked, max = parseInt($('set-max').value, 10);
     $('set-booth-note').hidden = !on;
+    $('set-perphone-wrap').hidden = !on; $('set-perphone-note').hidden = !on;
     $('set-booth-note').textContent = max === 1 ? 'Each guest adds one photo and says how many people are in it (up to 10), so everyone in the photo gets a magnet.'
       : 'Guests can add up to ' + (max || 'the allowed number of') + ' photos. One magnet each? Set "Magnets allowed per order" to 1.';
   }
@@ -676,7 +692,7 @@
     } catch (err) {}
   }
   function renderSound() {
-    $('sound-toggle').textContent = 'Sound for new orders: ' + (state.sound ? 'on' : 'off');
+    $('sound-toggle').textContent = (isBooth() ? 'Sound when a sheet is full: ' : 'Sound for new orders: ') + (state.sound ? 'on' : 'off');
     $('sound-toggle').setAttribute('aria-pressed', String(state.sound));
   }
   $('sound-toggle').addEventListener('click', function () {
@@ -1265,6 +1281,7 @@
     state.over = {};
     box.hidden = !planned;
     $('claimed-line').hidden = !planned;
+    $('plan-tools').hidden = !planned;
     if (!planned) return;
     var claimed = 0, from = state.event.plan_from ? when(state.event.plan_from) : 0;
     /* after a reset, only orders sent since then count (test orders before it do not) */
@@ -2071,10 +2088,10 @@
       image: function (r) { return images[r.photo.id]; },
       key: function (r) { return r.photo.id; },
       label: function (r) { return (other && r.ev && r.ev.id === other.id ? shortName(other) + ' ' : '') + '#' + r.order.order_no + ' ' + r.order.guest_name; }
-    }, state.event.name + (other ? ' + ' + other.name : '') + '  |  ' + stamp);
+    }, state.event.name + (other ? ' + ' + other.name : '') + '  |  ' + stamp + '  |  ' + DEVICE_KIND + ' ' + DEVICE.slice(4, 8));
   }
   var HINT_BEFORE = 'Opening or printing the PDF marks these magnets as printed, so they will not print twice.';
-  var HINT_AFTER = 'Marked as printed. In the PDF tab tap Share, then Print, at 100% (Actual size). If the print fails, open the PDF again here, or use the buttons on the order.';
+  var HINT_AFTER = 'Marked as printed. In the PDF tab tap Share, then Print. Paper size US Letter (not borderless), 100%. The 2 inch line on the sheet must measure 2 inches. If the print fails, open the PDF again here, or use the buttons on the order.';
   function release(ids) {
     if (!ids || !ids.length) return Promise.resolve();
     return sb.rpc('release_photos', { p_ids: ids, p_device: DEVICE }).then(function () {}, function () {});
@@ -2089,6 +2106,7 @@
   }
   async function makeSheets(mode, order, photo) {
     if (state.busy) return;
+    if (state.drawStale) { $('stale-bar').hidden = false; note('print-msg', 'Update the page first (the red box above): it prints magnets differently from the other devices.', 'bad'); return; }
     if (!window.jspdf) { note('print-msg', 'The PDF tool did not load. Reload the page.', 'bad'); return; }
     var rows;
     if (mode === 'order') rows = order.order_photos.map(function (p) { return { order: order, photo: p }; });
@@ -2174,7 +2192,7 @@
     var ev = state.event;
     folder = folder || (ev && ev.id) || 'signs';
     var work = (async function () {
-      var path = folder + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.pdf';
+      var path = folder + '/' + Date.now() + '-d' + DRAW + '-' + Math.random().toString(36).slice(2, 8) + '.pdf';
       var up = await sb.storage.from('sheets').upload(path, blob, { contentType: 'application/pdf', upsert: false });
       if (up.error) return null;
       var signed = await sb.storage.from('sheets').createSignedUrl(path, 12 * 3600);
@@ -2271,7 +2289,15 @@
         txt.appendChild(el('strong', null, at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (at.toDateString() === new Date().toDateString() ? '' : ', ' + at.toLocaleDateString([], { month: 'short', day: 'numeric' }))));
         txt.appendChild(el('span', 'note', l ? plural(l.magnets || 0, 'magnet') + ' on ' + plural(l.sheets || 1, 'sheet') + (l.names ? ': ' + l.names : '') : 'Sheet made before history was kept (or one that was cancelled).'));
         li.appendChild(txt);
-        var a = el('a', 'btn small', 'Open to reprint'); a.target = '_blank'; a.rel = 'noopener';
+        var current = path.indexOf('-d' + DRAW + '-') >= 0;
+        if (!current) {
+          li.classList.add('old');
+          txt.appendChild(el('span', 'note bad', 'Made by an older version of the app, so the magnets may not match what guests saw. To print these again, use Reprint now on each order.'));
+        }
+        var a = el('a', 'btn small', current ? 'Open to reprint' : 'View only'); a.target = '_blank'; a.rel = 'noopener';
+        if (!current) a.addEventListener('click', function (e) {
+          if (!window.confirm('This sheet was made by an older version of the app and may print differently from what guests saw. Open it anyway, just to look?')) e.preventDefault();
+        });
         if (urls[path]) a.href = urls[path]; else { a.removeAttribute('href'); a.textContent = 'Could not load'; }
         li.appendChild(a);
         list.appendChild(li);
@@ -2287,8 +2313,15 @@
     try {
       var res = await fetch('/config.js?ts=' + Date.now(), { cache: 'no-store' });
       if (!res.ok) return;
-      var m = /build:\s*'([^']+)'/.exec(await res.text());
-      $('stale-bar').hidden = !(m && window.SONA.build && m[1] !== window.SONA.build);
+      var text = await res.text(), m = /build:\s*'([^']+)'/.exec(text), d = /draw:\s*(\d+)/.exec(text);
+      var newer = !!(m && window.SONA.build && m[1] !== window.SONA.build);
+      /* the way magnets are drawn has changed since this page loaded: printing waits until it is updated,
+         so no device can print sheets that differ from the others */
+      state.drawStale = !!(d && Number(d[1]) > DRAW);
+      $('stale-bar').hidden = !(newer || state.drawStale);
+      $('stale-bar').classList.toggle('blocking', state.drawStale);
+      $('stale-text').textContent = state.drawStale ? 'This page is out of date and prints magnets differently from the other devices. Update to print.'
+        : 'This page is out of date. Update before you print, so every device prints the same.';
     } catch (err) {}
   }
   $('stale-go').addEventListener('click', function () { location.reload(); });
@@ -2301,13 +2334,14 @@
     /* no saved link (offline): a copy of the file of its own, so clearing this print's copy does not break it */
     if (!href || href.indexOf('blob:') === 0) href = pend.file ? URL.createObjectURL(pend.file) : href;
     state.lastSheet = { eventId: state.event && state.event.id, href: href, file: pend.file, magnets: pend.magnets, sheets: pend.sheets, at: Date.now() };
-    try { if (href && href.indexOf('blob:') !== 0) localStorage.setItem(lastKey(), JSON.stringify({ href: href, magnets: pend.magnets, sheets: pend.sheets, at: state.lastSheet.at })); } catch (err) {}
+    try { if (href && href.indexOf('blob:') !== 0) localStorage.setItem(lastKey(), JSON.stringify({ href: href, magnets: pend.magnets, sheets: pend.sheets, at: state.lastSheet.at, draw: DRAW })); } catch (err) {}
     renderLast();
   }
   function renderLast() {
     var ev = state.event, last = state.lastSheet && ev && state.lastSheet.eventId === ev.id ? state.lastSheet : null;
     if (!last && ev) {
-      try { var k = JSON.parse(localStorage.getItem(lastKey()) || 'null'); if (k && Date.now() - k.at < 11.5 * 3600 * 1000) last = k; } catch (err) {}
+      /* a sheet drawn by an older version of the app is never offered again: reprint from the order instead */
+      try { var k = JSON.parse(localStorage.getItem(lastKey()) || 'null'); if (k && k.draw === DRAW && Date.now() - k.at < 11.5 * 3600 * 1000) last = k; } catch (err) {}
     }
     $('last-sheet').hidden = !last || !$('ready').hidden;
     if (!last) return;

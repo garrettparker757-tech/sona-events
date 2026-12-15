@@ -50,6 +50,8 @@
     try {
       var saved = JSON.parse(localStorage.getItem(storeKey()) || 'null');
       if (!saved || Date.now() - saved.at > 12 * 3600 * 1000 || state.addTo) { $('last-order').hidden = true; return; }
+      /* photo booth: no order numbers and no names at pickup, so no banner about the last order either */
+      if (isBooth()) { $('last-order').hidden = true; return; }
       $('last-no').textContent = 'Your order number is ' + saved.no + '.';
       $('last-text').textContent = (state.event && state.event.kind === 'private'
         ? 'Pick your magnets up at the Sona Magnets table before the end of the event, under the name '
@@ -726,9 +728,15 @@
     boothUi('review'); boothDraw();
   }
   /* a photo from the camera here (snapped), or one picked from the phone */
-  async function boothTake(file, snapped) {
-    var photo = file ? await C.loadPhoto(file) : null;
+  async function boothTake(file, snapped, replace) {
+    if (booth.loading) return false;
+    booth.loading = true; $('booth-use').disabled = true;
+    var photo = null;
+    try { photo = file ? await C.loadPhoto(file) : null; } catch (err) { photo = null; }
+    booth.loading = false; $('booth-use').disabled = false;
+    /* the photo on screen stays until the new one is really ready */
     if (!photo) { note('booth-msg', snapped ? 'That photo did not work. Please try again.' : 'We could not open that photo. Please try a different one.', 'bad'); return false; }
+    if (replace) boothDrop();
     if (remaining() <= 0) { renderPhotos(); showPhotos(true); return false; }
     boothStop();
     var it = await addPhoto(photo);
@@ -776,9 +784,8 @@
   $('booth-file').addEventListener('change', function () {
     var f = this.files && this.files[0]; this.value = '';
     if (!f) return;
-    if (!$('booth-review').hidden) boothDrop();   /* a retake replaces the photo on screen */
     note('booth-msg', 'Getting your photo ready.');
-    boothTake(f, true);
+    boothTake(f, true, !$('booth-review').hidden);   /* a retake replaces the photo on screen */
   });
   /* the photo on screen gives way to a new one (only once a new one is really chosen) */
   function boothDrop() {
@@ -788,9 +795,8 @@
   $('booth-pick').addEventListener('change', async function () {
     var f = this.files && this.files[0]; this.value = '';
     if (!f) return;
-    if (!$('booth-review').hidden) boothDrop();
     note('booth-msg', 'Getting your photo ready.');
-    await boothTake(f, false);
+    await boothTake(f, false, !$('booth-review').hidden);
   });
   /* Retake goes straight back to the camera; a photo from the phone goes back to the two choices */
   $('booth-retake').addEventListener('click', function () {
@@ -908,7 +914,8 @@
     $('done-hello').textContent = p && p.status === 'done' ? 'Enjoy your magnet, ' + saved.name + '!' : 'Your photo is in, ' + saved.name + '!';
     $('done-totalbox').hidden = true; $('pay-again').hidden = true; $('pay-phone-box').hidden = true;
     state.myCount = saved.count || 1;
-    $('done-text').textContent = 'It is one ' + (oneMagnet() ? 'magnet' : 'order') + ' per guest at this event, and yours is ' + (p && p.status === 'done' ? 'already picked up.' : 'on the way. ' + doneText(saved.count, false, true));
+    var many = (saved.count || 1) > 1;
+    $('done-text').textContent = 'It is 1 magnet per person at this event, and ' + (many ? 'yours are ' : 'yours is ') + (p && p.status === 'done' ? 'already picked up.' : 'on the way. ' + doneText(saved.count, false, true));
     $('last-order').hidden = true;
     show('view-done');
     track(saved.id);

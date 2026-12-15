@@ -140,13 +140,13 @@
           <label for="set-max">Magnets allowed per order<input id="set-max" type="number" min="1" max="100"></label>
           <label for="set-planned">Magnets planned for this event (optional)<input id="set-planned" type="number" min="1" max="100000" inputmode="numeric" placeholder="For example 100"></label>
           <p class="note">Nothing stops at this number. The staff page shows how many are claimed and how far over you are.</p>
-          <label for="set-perphone" id="set-perphone-wrap">Photo booth: magnets each phone can make<input id="set-perphone" type="number" min="1" max="10" inputmode="numeric"></label>
-          <p class="note" id="set-perphone-note">Counts every magnet from one phone, the first included. Scanning the QR code again starts a new magnet until the phone reaches this number. Extras stop once the planned total is claimed; a first magnet is always allowed. Set 1 for one per phone.</p>
           <label for="set-welcome">Welcome line (optional)<input id="set-welcome" type="text" maxlength="300"></label>
           <label class="check" for="set-contact"><input id="set-contact" type="checkbox">Ask guests for a phone or email</label>
           <label class="check" for="set-ovlock"><input id="set-ovlock" type="checkbox">Lock the overlay: guests can't move, resize or remove it, so every magnet gets it exactly as you placed it</label>
-          <label class="check" for="set-booth"><input id="set-booth" type="checkbox">Photo booth: guests take a photo on the order page or use one from their phone, one order per guest, and you print full sheets</label>
+          <label class="check" for="set-booth"><input id="set-booth" type="checkbox">Photo booth: each guest adds one photo (taken with their phone's camera or chosen from it), sees it as the magnet, and you print full sheets</label>
           <p class="note" id="set-booth-note" hidden></p>
+          <label for="set-perphone" id="set-perphone-wrap">Photo booth: magnets each phone can make<input id="set-perphone" type="number" min="1" max="10" inputmode="numeric"></label>
+          <p class="note" id="set-perphone-note">Counts every magnet from one phone, the first included. Scanning the QR code again starts a new magnet until the phone reaches this number. Extras stop once the planned total is claimed; a first magnet is always allowed. Set 1 for one per phone.</p>
           <label class="check" for="set-free"><input id="set-free" type="checkbox">Free event: guests pay nothing (no prices, no payment)</label>
           <label class="check" for="set-prices"><input id="set-prices" type="checkbox">Show prices to guests and track who has paid</label>
           <label class="check" for="set-online"><input id="set-online" type="checkbox">Guests pay online at the end with Square (Apple Pay, Google Pay, card)</label>
@@ -233,7 +233,7 @@
         <div class="planbar" id="plan" hidden>
           <div class="plantrack" aria-hidden="true"><i id="plan-fill"></i></div>
           <p id="plan-text" aria-live="polite"></p>
-          <div class="row plantools">
+          <div class="row plantools" id="plan-tools">
             <span class="note" id="plan-since" hidden></span>
             <button class="btn small" type="button" id="plan-reset">Reset count to 0</button>
             <button class="btn small" type="button" id="plan-undo" hidden>Count all orders again</button>
@@ -259,7 +259,7 @@
           <button class="btn" type="button" id="print-all">Print everything waiting</button>
         </div>
         <div class="card soft stalebar" id="stale-bar" hidden role="alert">
-          <p><strong>This page is out of date.</strong> Update before you print, so every device prints the same.</p>
+          <p id="stale-text">This page is out of date. Update before you print, so every device prints the same.</p>
           <button class="btn primary" type="button" id="stale-go">Update now</button>
         </div>
         <p class="note" id="print-msg" role="status"></p>
@@ -297,6 +297,7 @@
             <li>Scale 100% or Actual size. Turn off Fit to page.</li>
             <li>Print the same way you print the Canva template. If you use borderless, check the next step carefully, because borderless can stretch the picture.</li>
             <li>The line at the bottom of every sheet should measure exactly 2 inches.</li>
+            <li>Every phone and iPad that prints: pick the same paper size (US Letter, not borderless) and check the 2 inch line on its first sheet. A device whose line is shorter or longer is shrinking or stretching the sheet, and its magnets will not match. The bottom of each sheet says which device printed it.</li>
           </ol>
         </details>
       </section>
