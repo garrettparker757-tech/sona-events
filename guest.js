@@ -624,6 +624,8 @@
   function boothUi(mode) {   /* 'start' (the two choices) or 'review' (their photo on the magnet) */
     var review = mode === 'review', snapped = !!(booth.shot && booth.shot.snapped);
     $('booth-start').hidden = review;
+    /* the first screen needs no empty square: the two buttons sit right under the text, on screen on small phones */
+    $('booth-frame').classList.toggle('starting', !review);
     $('booth-shot').hidden = !review;
     $('booth-tag').hidden = !review;
     $('booth-review').hidden = !review;
@@ -631,7 +633,8 @@
     $('booth-step').textContent = boothQuick() ? 'Step 1 of 2' : 'Step 1 of 3';
     $('booth-title').textContent = review ? 'Love it?' : 'Add your photo';
     $('booth-help').textContent = review ? 'This is the front of your magnet, exactly as it will be made. ' + (snapped ? 'Retake it as many times as you like.' : 'Tap Adjust to move it, zoom in, or fit the whole photo.')
-      : 'Take a photo with your phone\'s camera, or choose one that is already on your phone. It becomes a 2 inch square magnet.';
+      : phoneSent() >= 1 ? 'Your other photo is already in. To add one more, take a photo or choose one from your phone.'
+      : 'Take a photo, or choose one from your phone. It becomes a 2 inch magnet.';
     $('booth-use').textContent = boothSingle() ? 'Love it! Use this photo' : 'Use this photo';
     $('booth-retake').textContent = snapped ? 'Retake' : 'Choose another';
     /* keep the picture and its buttons on screen together, without scrolling */
@@ -798,7 +801,7 @@
     } catch (err) { failed = true; }
     /* the order is gone (staff removed it): they may take a new photo */
     if (!failed && !p) { var had = phoneSent(); try { localStorage.removeItem(storeKey()); localStorage.removeItem(keepKey()); } catch (err) {} keep = null; phoneSet(had - 1); return false; }
-    $('done-hello').textContent = p && p.status === 'done' ? 'Enjoy your magnet, ' + saved.name + '!' : 'Your photo is in, ' + saved.name + '!';
+    $('done-hello').textContent = p && p.status === 'done' ? 'Enjoy your magnet, ' + saved.name + '!' : 'You are all set, ' + saved.name + '!';
     $('done-totalbox').hidden = true; $('pay-again').hidden = true; $('pay-phone-box').hidden = true;
     state.myCount = saved.count || 1;
     var many = (saved.count || 1) > 1;
@@ -849,7 +852,7 @@
       $('group-n').textContent = String(state.items[0].qty);
       $('group-less').disabled = state.items[0].qty <= 1; $('group-more').disabled = state.items[0].qty >= GROUP_MAX;
     }
-    $('name-label').textContent = !single ? 'We use this name when you pick up your magnets' : n === 1 ? 'So we can keep track of your magnet' : 'So we can keep track of your magnets';
+    $('name-label').textContent = !single ? 'We use this name when you pick up your ' + (n === 1 ? 'magnet' : 'magnets') : n === 1 ? 'So we can keep track of your magnet' : 'So we can keep track of your magnets';
     $('name-count').textContent = 'Your order: ' + plural(n, 'magnet');
     $('name-total').textContent = cost != null ? C.money(cost) : '';
   }
@@ -870,6 +873,7 @@
     if (!name) { note('form-msg', 'Please type your name.', 'bad'); $('guest-name').focus(); return; }
     if (!state.items.length || (!boothSingle() && state.event.show_prices !== false && packHint(inOrder(), state.event.max_magnets))) { renderPhotos(); showPhotos(true); return; }
     var ul = $('proofs'), n = inOrder(), cost = priceOf(n), ratio = CFG.crop.photo / CFG.crop.face;
+    $('check-lead').textContent = n === 1 ? 'This is exactly how your magnet will look. Once it is made, we cannot change it.' : 'This is exactly how your magnets will look. Once they are made, we cannot change them.';
     ul.replaceChildren();
     state.items.forEach(function (it, idx) {
       var li = el('li', 'proof');
