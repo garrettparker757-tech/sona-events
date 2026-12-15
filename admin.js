@@ -1145,38 +1145,38 @@
       li.appendChild(head);
 
       if (o.note) li.appendChild(el('p', 'guest-note', 'Note: ' + o.note));
-      var thumbs = el('div', 'thumbs');
+      var thumbs = el('div', 'thumbs'), canCopy = o.status === 'new';
       o.order_photos.forEach(function (p) {
+        /* each photo is a tile: the photo (tap to fix it), and under it how many copies print */
+        var tile = el('div', 'ptile');
         var t = el('button', 'thumb' + (p.printed_at ? ' printed' : '')); t.type = 'button';
         t.title = 'Fix how this photo is framed';
         t.setAttribute('aria-label', 'Fix photo for order ' + o.order_no);
         var cv = document.createElement('canvas'); cv.width = cv.height = 132;
         photoThumb(p.path).then(function (pic) { drawFramed(cv, pic, framing(p), true); }).catch(function () { t.title = 'Photo could not load'; });
         t.appendChild(cv);
-        if (p.qty > 1) t.appendChild(el('span', null, 'x' + p.qty));
         /* the guest took the overlay off this one: say so, so nobody thinks it is missing by mistake */
         if (p.ov_off && state.event && state.event.overlay_path) { t.appendChild(el('span', 'nooverlay', 'No overlay')); t.title = 'The guest removed the overlay from this photo. Tap to fix the framing.'; }
         t.addEventListener('click', function () { openFix(o, p); });
-        thumbs.appendChild(t);
+        tile.appendChild(t);
+        /* extra copies, say a group that wants the same photo for everyone: set before it prints,
+           and the copies fill sheets with everything else */
+        if (canCopy && !p.printed_at && !heldElsewhere(p)) {
+          var box = el('div', 'qty mini'), less = el('button', null, '\u2212'), out = el('output', null, String(p.qty)), more = el('button', null, '+');
+          less.type = more.type = 'button';
+          less.setAttribute('aria-label', 'One fewer copy of this photo, order ' + o.order_no); more.setAttribute('aria-label', 'One more copy of this photo, order ' + o.order_no);
+          less.disabled = p.qty <= 1; more.disabled = p.qty >= 100;
+          less.addEventListener('click', function () { setCopies(p, p.qty - 1); });
+          more.addEventListener('click', function () { setCopies(p, p.qty + 1); });
+          box.appendChild(less); box.appendChild(out); box.appendChild(more);
+          tile.appendChild(box);
+        } else tile.appendChild(el('span', 'tileqty', p.printed_at ? 'Printed' + (p.qty > 1 ? ' x' + p.qty : '') : 'x' + p.qty));
+        thumbs.appendChild(tile);
       });
       li.appendChild(thumbs);
-      li.appendChild(el('p', 'note', 'Tap a photo to fix how it is framed.'));
-      /* extra copies, say a group that wants the same photo for everyone: set before it prints,
-         and the copies fill sheets with everything else */
-      if (o.status === 'new') o.order_photos.forEach(function (p, i) {
-        if (p.printed_at || heldElsewhere(p)) return;
-        var line = el('div', 'row copies');
-        line.appendChild(el('span', null, o.order_photos.length > 1 ? 'Copies of photo ' + (i + 1) : 'Copies of this photo'));
-        var box = el('div', 'qty'), less = el('button', null, '\u2212'), out = el('output', null, String(p.qty)), more = el('button', null, '+');
-        less.type = more.type = 'button';
-        less.setAttribute('aria-label', 'One fewer copy for order ' + o.order_no); more.setAttribute('aria-label', 'One more copy for order ' + o.order_no);
-        less.disabled = p.qty <= 1; more.disabled = p.qty >= 100;
-        less.addEventListener('click', function () { setCopies(p, p.qty - 1); });
-        more.addEventListener('click', function () { setCopies(p, p.qty + 1); });
-        box.appendChild(less); box.appendChild(out); box.appendChild(more);
-        line.appendChild(box);
-        li.appendChild(line);
-      });
+      var many = o.order_photos.length > 1;
+      li.appendChild(el('p', 'note', (many ? plural(o.order_photos.length, 'photo') + ', ' + plural(count, 'magnet') + '. ' : '') +
+        'Tap a photo to fix how it is framed' + (canCopy ? '; set the copies under it.' : '.')));
 
       var actions = el('div', 'row');
       /* not paid: take the payment, print it anyway if a payment did not go through, or clear a no-show */
