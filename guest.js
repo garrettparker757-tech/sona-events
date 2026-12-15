@@ -645,7 +645,7 @@
     $('booth-title').textContent = mode === 'review' ? 'Love it?' : mode === 'live' ? 'Say cheese!' : 'Add your photo';
     $('booth-help').textContent = mode === 'review' ? 'This is the front of your magnet, exactly as it will be made. ' + (snapped ? 'Retake it as many times as you like.' : 'Tap Adjust to move it, zoom in, or fit the whole photo.')
       : mode === 'live' ? 'Line it up in the square. This is how your magnet will look.'
-      : 'Take a new photo right here, or choose one that is already on your phone. It becomes a 2 inch square magnet.';
+      : 'Take a photo with your phone\'s camera, or choose one that is already on your phone. It becomes a 2 inch square magnet.';
     $('booth-use').textContent = boothSingle() ? 'Love it! Use this photo' : 'Use this photo';
     $('booth-retake').textContent = snapped ? 'Retake' : 'Choose another';
     /* keep the picture and its buttons on screen together, without scrolling */
@@ -763,7 +763,9 @@
     await boothTake(blob, true);
     booth.busy = false; $('booth-snap').disabled = false;
   }
-  $('booth-on').addEventListener('click', function () { boothStart(); });
+  /* Take a photo now opens the phone's own camera: full photo quality, focus, flash and zoom, which a camera
+     inside a web page cannot have. The frame shows on the next screen, where they can retake. */
+  $('booth-on').addEventListener('click', function () { $('booth-file').click(); });
   $('booth-snap').addEventListener('click', boothSnap);
   $('booth-flash').addEventListener('click', function () { booth.flash = !booth.flash; boothFlashUi(); });
   $('booth-flip').addEventListener('click', function () {
@@ -771,7 +773,13 @@
     try { localStorage.setItem('sona-cam-facing', booth.facing); } catch (err) {}
     boothStart();
   });
-  $('booth-file').addEventListener('change', function () { var f = this.files && this.files[0]; this.value = ''; if (f) boothTake(f, true); });
+  $('booth-file').addEventListener('change', function () {
+    var f = this.files && this.files[0]; this.value = '';
+    if (!f) return;
+    if (!$('booth-review').hidden) boothDrop();   /* a retake replaces the photo on screen */
+    note('booth-msg', 'Getting your photo ready.');
+    boothTake(f, true);
+  });
   /* the photo on screen gives way to a new one (only once a new one is really chosen) */
   function boothDrop() {
     var it = booth.shot; booth.shot = null;
@@ -787,10 +795,8 @@
   /* Retake goes straight back to the camera; a photo from the phone goes back to the two choices */
   $('booth-retake').addEventListener('click', function () {
     var it = booth.shot, snapped = !!(it && it.snapped);
-    /* a photo from the phone: straight to the phone's photos again, and it stays if they back out */
-    if (!snapped) { $('booth-pick').click(); return; }
-    boothDrop();
-    boothLive(!booth.failed);
+    /* straight back to the phone's camera (or its photos); the photo on screen stays if they back out */
+    $(snapped ? 'booth-file' : 'booth-pick').click();
   });
   $('booth-exit').addEventListener('click', function () { boothDrop(); boothStop(); boothLive(false); window.scrollTo(0, 0); });
   $('booth-adjust').addEventListener('click', function () { if (booth.shot) openEditor(booth.shot); });
