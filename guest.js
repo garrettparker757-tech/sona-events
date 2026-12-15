@@ -21,7 +21,6 @@
   var VIEWS = ['view-loading', 'view-closed', 'view-booth', 'view-photos', 'view-name', 'view-check', 'view-done'];
 
   function show(view, focusId) {
-    if (view !== 'view-booth') { try { boothStop(); } catch (err) {} }
     if (view === 'view-done') { try { boothDone(); } catch (err) {} }
     VIEWS.forEach(function (id) { $(id).hidden = id !== view; });
     $('help-line').hidden = view === 'view-loading';
@@ -598,13 +597,12 @@
   $('editor').addEventListener('click', function (e) { if (e.target === this) closeEditor(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && state.editing) closeEditor(); });
 
-  /* ---------- photo booth: one photo per guest, taken here or picked from the phone ----------
-     The first screen asks which: "Take a photo now" opens the camera in the same square as the front of
-     the magnet, with the event's overlay on top, so what they line up is what gets made. "Use a photo
-     from my phone" opens their photo library. Either way they then see their magnet and can retake or
-     change it, adjust it (the same editor as everywhere else, overlay tools included), or use it. */
-  var booth = { stream: null, facing: 'user', mirror: true, flash: false, torch: false, busy: false, starting: false, failed: false, resume: false, shot: null };
-  try { if (localStorage.getItem('sona-cam-facing') === 'environment') booth.facing = 'environment'; } catch (err) {}
+  /* ---------- photo booth: one photo per guest, taken or picked on the phone ----------
+     The first screen asks which: "Take a photo now" opens the phone's own camera (back camera first, full
+     photo quality, focus, flash and zoom), and "Choose from my phone" opens their photos. Either way they then
+     see the front of their magnet with the frame on it, and can retake, choose another, adjust it, start over,
+     or use it. */
+  var booth = { shot: null, loading: false };
   function isBooth() { return !!(state.event && state.event.booth && !STAFF); }
   /* everyone gets one magnet: camera, then name */
   function boothSingle() { return isBooth() && state.event.max_magnets === 1 && !state.addTo; }
@@ -614,7 +612,7 @@
   function oneMagnet() { return isBooth() && state.event.max_magnets === 1 && (state.myCount || 1) === 1; }
   /* Where "your photos" lives: the usual list, or the camera on a booth event. */
   function showPhotos(focus) {
-    if (isBooth() && !state.items.length) { boothLive(false); return; }
+    if (isBooth() && !state.items.length) { boothLive(); return; }
     if (boothSingle()) {
       /* one photo only: anything extra (say the limit changed since a saved draft) is let go */
       state.items.slice(1).forEach(function (x) { draftDropPhoto(x.id); });
@@ -623,95 +621,28 @@
     }
     show('view-photos', focus ? 'photos-title' : undefined);
   }
-  function boothUi(mode) {   /* 'start' (camera off), 'live', or 'review' (photo taken) */
-    $('booth-start').hidden = mode !== 'start';
-    $('booth-video').hidden = mode !== 'live';
-    $('booth-ov').hidden = mode !== 'live';
-    $('booth-live').hidden = mode !== 'live';
-    $('booth-shot').hidden = mode !== 'review';
-    $('booth-tag').hidden = mode !== 'review';
-    $('booth-review').hidden = mode !== 'review';
-    $('booth-native').hidden = !(mode === 'start' && booth.failed);
-    /* a way out at any point: back to the first screen, to take a photo or choose one from the phone */
-    $('booth-switch').hidden = mode === 'start';
-    $('booth-exit-text').textContent = mode === 'live' ? 'Go back' : 'Start over';
-    $('booth-exit').setAttribute('aria-label', 'Go back to the start: take a photo or choose one from your phone');
-    /* camera on: the switch takes the help line's place, so the square and shutter fit too */
-    $('booth-help').hidden = mode === 'live';
-    /* camera on: above the square, near the shutter. Photo on screen: under Use, Retake and Adjust */
-    var sw = $('booth-switch'), at = mode === 'live' ? $('booth-frame') : $('booth-review').nextSibling;
-    if (sw.nextSibling !== at) sw.parentNode.insertBefore(sw, at);
-    $('booth-back').hidden = mode === 'review' || boothSingle() || !state.items.length;
+  function boothUi(mode) {   /* 'start' (the two choices) or 'review' (their photo on the magnet) */
+    var review = mode === 'review', snapped = !!(booth.shot && booth.shot.snapped);
+    $('booth-start').hidden = review;
+    $('booth-shot').hidden = !review;
+    $('booth-tag').hidden = !review;
+    $('booth-review').hidden = !review;
+    $('booth-back').hidden = review || boothSingle() || !state.items.length;
     $('booth-step').textContent = boothQuick() ? 'Step 1 of 2' : 'Step 1 of 3';
-    var snapped = !!(booth.shot && booth.shot.snapped);
-    $('booth-title').textContent = mode === 'review' ? 'Love it?' : mode === 'live' ? 'Say cheese!' : 'Add your photo';
-    $('booth-help').textContent = mode === 'review' ? 'This is the front of your magnet, exactly as it will be made. ' + (snapped ? 'Retake it as many times as you like.' : 'Tap Adjust to move it, zoom in, or fit the whole photo.')
-      : mode === 'live' ? 'Line it up in the square. This is how your magnet will look.'
+    $('booth-title').textContent = review ? 'Love it?' : 'Add your photo';
+    $('booth-help').textContent = review ? 'This is the front of your magnet, exactly as it will be made. ' + (snapped ? 'Retake it as many times as you like.' : 'Tap Adjust to move it, zoom in, or fit the whole photo.')
       : 'Take a photo with your phone\'s camera, or choose one that is already on your phone. It becomes a 2 inch square magnet.';
     $('booth-use').textContent = boothSingle() ? 'Love it! Use this photo' : 'Use this photo';
     $('booth-retake').textContent = snapped ? 'Retake' : 'Choose another';
     /* keep the picture and its buttons on screen together, without scrolling */
-    if (mode !== 'start') { try { $('booth-step').scrollIntoView({ block: 'start' }); } catch (err) {} }
+    if (review) { try { $('booth-step').scrollIntoView({ block: 'start' }); } catch (err) {} }
   }
-  /* the event's overlay over the live camera, placed exactly as on the magnet */
-  function boothOverlay() {
-    var c = $('booth-ov'), g = c.getContext('2d'), n = c.width, full = n * CFG.crop.photo / CFG.crop.face, o = (n - full) / 2;
-    g.clearRect(0, 0, n, n);
-    if (state.overlay) C.drawOverlay(g, state.overlay, o, o, full);
-  }
-  function boothFlashUi() {
-    /* selfie side: the screen lights up white. Back camera: its light, where the phone lets a web page use it. */
-    var can = booth.mirror || booth.torch, b = $('booth-flash');
-    b.disabled = !can;
-    b.setAttribute('aria-pressed', String(booth.flash && can));
-    $('booth-flash-text').textContent = !can ? 'No flash' : booth.flash ? 'Flash on' : 'Flash off';
-  }
-  function boothStop() {
-    if (booth.stream) { try { booth.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (err) {} }
-    booth.stream = null;
-    try { $('booth-video').srcObject = null; } catch (err) {}
-  }
-  async function boothStart() {
-    if (booth.starting) return;
-    booth.starting = true;
-    boothStop();
-    note('booth-msg', 'Starting the camera. Tap Allow if your phone asks.');
-    try {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('NO_CAMERA');
-      var stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: booth.facing }, width: { ideal: 4096 }, height: { ideal: 3072 }, aspectRatio: { ideal: 4 / 3 } } });
-      /* they moved on while the phone was asking */
-      if ($('view-booth').hidden) { stream.getTracks().forEach(function (t) { t.stop(); }); booth.starting = false; return; }
-      booth.stream = stream;
-      var v = $('booth-video'), track = stream.getVideoTracks()[0], set = {}, caps = {};
-      try { set = track.getSettings ? track.getSettings() : {}; } catch (err) {}
-      try { caps = track.getCapabilities ? track.getCapabilities() : {}; } catch (err) {}
-      /* the selfie side shows (and saves) a mirror image, so moving left moves you left */
-      booth.mirror = (set.facingMode || booth.facing) !== 'environment';
-      booth.torch = !!caps.torch;
-      var k = CFG.crop.photo / CFG.crop.face;   /* the square shows the front of the magnet, the middle of the printed photo */
-      v.style.transform = 'scale(' + (booth.mirror ? -k : k) + ', ' + k + ')';
-      boothOverlay(); boothUi('live'); boothFlashUi();
-      v.srcObject = stream;
-      try { await v.play(); } catch (err) {}
-      booth.failed = false;
-      note('booth-msg', '');
-      try {
-        var cams = (await navigator.mediaDevices.enumerateDevices()).filter(function (d) { return d.kind === 'videoinput'; });
-        $('booth-flip').hidden = cams.length < 2;
-      } catch (err) {}
-    } catch (err) {
-      booth.failed = true; boothStop(); boothUi('start');
-      var blocked = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
-      note('booth-msg', (blocked ? 'The camera is turned off for this page.' : 'The camera could not start on this page.') + ' Tap "Open my phone\'s camera instead" below, or choose a photo from your phone.', 'bad');
-    }
-    booth.starting = false;
-  }
-  /* The first booth screen: take a photo now, or use one from the phone. go: straight to the camera (Retake). */
-  function boothLive(go) {
+  /* The first booth screen: take a photo now, or use one from the phone. */
+  function boothLive() {
     booth.shot = null;
-    show('view-booth', go ? 'booth-title' : undefined);
+    show('view-booth');
     boothUi('start');
-    if (go) boothStart(); else note('booth-msg', '');
+    note('booth-msg', '');
   }
   function boothDraw() {
     var it = booth.shot;
@@ -738,86 +669,42 @@
     if (!photo) { note('booth-msg', snapped ? 'That photo did not work. Please try again.' : 'We could not open that photo. Please try a different one.', 'bad'); return false; }
     if (replace) boothDrop();
     if (remaining() <= 0) { renderPhotos(); showPhotos(true); return false; }
-    boothStop();
     var it = await addPhoto(photo);
     it.snapped = !!snapped;
     note('booth-msg', ''); saveDraft();
     boothReview(it);
     return true;
   }
-  async function boothSnap() {
-    var v = $('booth-video');
-    if (booth.busy || !booth.stream || !v.videoWidth) return;
-    booth.busy = true; $('booth-snap').disabled = true;
-    var track = booth.stream.getVideoTracks()[0], torchOn = false, white = false;
-    if (booth.flash) {
-      if (booth.torch && !booth.mirror) { try { await track.applyConstraints({ advanced: [{ torch: true }] }); torchOn = true; } catch (err) {} }
-      else if (booth.mirror) { $('booth-white').hidden = false; white = true; }
-      /* give the camera a moment to adjust to the extra light */
-      if (torchOn || white) await wait(420);
-    }
-    var c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
-    var g = c.getContext('2d');
-    if (booth.mirror) { g.translate(c.width, 0); g.scale(-1, 1); }
-    var drawn = true;
-    try { g.drawImage(v, 0, 0, c.width, c.height); } catch (err) { drawn = false; }
-    if (torchOn) { try { await track.applyConstraints({ advanced: [{ torch: false }] }); } catch (err) {} }
-    $('booth-white').hidden = true;
-    var blink = $('booth-blink'); blink.classList.remove('go'); void blink.offsetWidth; blink.classList.add('go');
-    var blob = !drawn ? null : await new Promise(function (resolve) {
-      try { c.toBlob(resolve, 'image/jpeg', 0.95); } catch (err) { resolve(null); }
-    });
-    c.width = c.height = 0;
-    await boothTake(blob, true);
-    booth.busy = false; $('booth-snap').disabled = false;
+  /* the photo on screen gives way to a new one (only once a new one is really chosen) */
+  function boothDrop() {
+    var it = booth.shot; booth.shot = null;
+    if (it) { state.items = state.items.filter(function (x) { return x !== it; }); draftDropPhoto(it.id); saveDraft(); }
   }
-  /* Take a photo now opens the phone's own camera: full photo quality, focus, flash and zoom, which a camera
-     inside a web page cannot have. The frame shows on the next screen, where they can retake. */
-  $('booth-on').addEventListener('click', function () { $('booth-file').click(); });
-  $('booth-snap').addEventListener('click', boothSnap);
-  $('booth-flash').addEventListener('click', function () { booth.flash = !booth.flash; boothFlashUi(); });
-  $('booth-flip').addEventListener('click', function () {
-    booth.facing = booth.mirror ? 'environment' : 'user';
-    try { localStorage.setItem('sona-cam-facing', booth.facing); } catch (err) {}
-    boothStart();
-  });
+  /* Take a photo now (and Retake): the phone's camera. Choose from my phone (and Choose another): their photos. */
   $('booth-file').addEventListener('change', function () {
     var f = this.files && this.files[0]; this.value = '';
     if (!f) return;
     note('booth-msg', 'Getting your photo ready.');
     boothTake(f, true, !$('booth-review').hidden);   /* a retake replaces the photo on screen */
   });
-  /* the photo on screen gives way to a new one (only once a new one is really chosen) */
-  function boothDrop() {
-    var it = booth.shot; booth.shot = null;
-    if (it) { state.items = state.items.filter(function (x) { return x !== it; }); draftDropPhoto(it.id); saveDraft(); }
-  }
   $('booth-pick').addEventListener('change', async function () {
     var f = this.files && this.files[0]; this.value = '';
     if (!f) return;
     note('booth-msg', 'Getting your photo ready.');
     await boothTake(f, false, !$('booth-review').hidden);
   });
-  /* Retake goes straight back to the camera; a photo from the phone goes back to the two choices */
   $('booth-retake').addEventListener('click', function () {
-    var it = booth.shot, snapped = !!(it && it.snapped);
     /* straight back to the phone's camera (or its photos); the photo on screen stays if they back out */
-    $(snapped ? 'booth-file' : 'booth-pick').click();
+    $(booth.shot && booth.shot.snapped ? 'booth-file' : 'booth-pick').click();
   });
-  $('booth-exit').addEventListener('click', function () { boothDrop(); boothStop(); boothLive(false); window.scrollTo(0, 0); });
+  $('booth-exit').addEventListener('click', function () { boothDrop(); boothLive(); window.scrollTo(0, 0); });
   $('booth-adjust').addEventListener('click', function () { if (booth.shot) openEditor(booth.shot); });
   $('booth-use').addEventListener('click', function () {
     if (boothSingle()) { goName(); return; }
     renderPhotos(); show('view-photos', 'photos-title');
   });
-  $('booth-more').addEventListener('click', function () { if (remaining() > 0) boothLive(false); });
+  $('booth-more').addEventListener('click', function () { if (remaining() > 0) boothLive(); });
   $('booth-back').addEventListener('click', function () { renderPhotos(); show('view-photos', 'photos-title'); });
-  /* phones freeze a camera left running in the background: let it go, and pick it up again on return */
-  document.addEventListener('visibilitychange', function () {
-    if (document.hidden) { if (booth.stream) { booth.resume = true; boothStop(); } return; }
-    if (booth.resume) { booth.resume = false; if (!$('view-booth').hidden && !$('booth-live').hidden) boothStart(); }
-  });
-  window.addEventListener('pagehide', boothStop);
 
   /* ---------- photo booth: the last page ----------
      No order number (pickup is by name), no way to start another order (one per guest), and their

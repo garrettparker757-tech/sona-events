@@ -109,3 +109,7 @@ alter table public.events add column if not exists per_phone integer not null de
 -- (orders on the sheet), for Print history on the staff page. Sheets are now kept two weeks.
 alter table public.print_log add column if not exists path text;
 alter table public.print_log add column if not exists names text;
+
+-- 2026-12-15 print_log_device_label: print_log.device_label (e.g. 'iPad c002'), shown by Reprint last sheet,
+-- which now offers the newest sheet printed at the event on any device (checked again when tapped).
+alter table public.print_log add column if not exists device_label text;

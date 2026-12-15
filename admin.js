@@ -785,6 +785,8 @@
     /* a hold on another device runs out with time, so redraw while any is showing */
     var holds = res.data.some(function (o) { return o.order_photos.some(function (p) { return !p.printed_at && p.claimed_at && p.claimed_by !== DEVICE; }); });
     if (sig !== state.sig || holds) { state.sig = sig; renderOrders(); }
+    /* something printed on another device changes what Reprint last sheet should offer */
+    if (sig !== state.lastSig) { state.lastSig = sig; renderLast(); }
     /* a message about something staff just did stays up for a few seconds */
     if (!(state.sayUntil > Date.now())) note('queue-msg', 'In step with your other devices.');
   }
@@ -2225,9 +2227,10 @@
     var seenOrder = {}, names = [];
     pend.rows.forEach(function (r) { if (!seenOrder[r.order.id]) { seenOrder[r.order.id] = 1; names.push('#' + r.order.order_no + ' ' + r.order.guest_name); } });
     var logs = [{ event_id: state.event.id, sheets: pend.sheets || 0, magnets: (pend.magnets || 0) - theirs, device: DEVICE,
+      device_label: DEVICE_KIND + ' ' + DEVICE.slice(4, 8),
       path: savedPaths[$('ready-open').href] || null, names: names.join(', ').slice(0, 900) }];
     if (theirs) logs.push({ event_id: otherId, sheets: 0, magnets: theirs, device: DEVICE });
-    sb.from('print_log').insert(logs).then(function () { loadPrintLog(); if ($('history').open) loadHistory(); }, function () {});
+    sb.from('print_log').insert(logs).then(function () { loadPrintLog(); renderLast(); if ($('history').open) loadHistory(); }, function () {});
     var finished = [];
     pend.rows.forEach(function (r) {
       var o = r.order;
@@ -2333,25 +2336,68 @@
     var href = $('ready-open').href;
     /* no saved link (offline): a copy of the file of its own, so clearing this print's copy does not break it */
     if (!href || href.indexOf('blob:') === 0) href = pend.file ? URL.createObjectURL(pend.file) : href;
-    state.lastSheet = { eventId: state.event && state.event.id, href: href, file: pend.file, magnets: pend.magnets, sheets: pend.sheets, at: Date.now() };
+    var seen = {}, nm = [];
+    pend.rows.forEach(function (r) { if (!seen[r.order.id]) { seen[r.order.id] = 1; nm.push('#' + r.order.order_no + ' ' + r.order.guest_name); } });
+    state.lastSheet = { eventId: state.event && state.event.id, href: href, file: pend.file, magnets: pend.magnets, sheets: pend.sheets, names: nm.join(', ').slice(0, 300), at: Date.now() };
     try { if (href && href.indexOf('blob:') !== 0) localStorage.setItem(lastKey(), JSON.stringify({ href: href, magnets: pend.magnets, sheets: pend.sheets, at: state.lastSheet.at, draw: DRAW })); } catch (err) {}
     renderLast();
   }
-  function renderLast() {
-    var ev = state.event, last = state.lastSheet && ev && state.lastSheet.eventId === ev.id ? state.lastSheet : null;
-    if (!last && ev) {
-      /* a sheet drawn by an older version of the app is never offered again: reprint from the order instead */
-      try { var k = JSON.parse(localStorage.getItem(lastKey()) || 'null'); if (k && k.draw === DRAW && Date.now() - k.at < 11.5 * 3600 * 1000) last = k; } catch (err) {}
-    }
+  /* Reprint last sheet = the newest sheet printed at this event on ANY staff device, checked again at the moment
+     it is tapped. (It used to remember only this device's last print, so after another device printed, it
+     brought back an older sheet.) It says when, on which device and whose orders are on it. */
+  async function latestSheet() {
+    var ev = state.event; if (!ev) return null;
+    var best = null;
+    try {
+      var r = await sb.from('print_log').select('path, sheets, magnets, names, device_label, created_at').eq('event_id', ev.id)
+        .not('path', 'is', null).order('created_at', { ascending: false }).limit(1);
+      var row = r && !r.error && r.data && r.data[0];
+      if (row) best = { path: row.path, magnets: row.magnets, sheets: row.sheets, names: row.names, who: row.device_label, at: when(row.created_at) };
+    } catch (err) {}
+    /* this device's own last print, if newer (say the log has not saved yet, or the connection dropped) */
+    var mine = state.lastSheet && state.lastSheet.eventId === ev.id ? state.lastSheet : null;
+    if (mine && (!best || mine.at > best.at + 5000)) best = { href: mine.href, file: mine.file, magnets: mine.magnets, sheets: mine.sheets, names: mine.names, who: DEVICE_KIND + ' ' + DEVICE.slice(4, 8) + ' (this one)', at: mine.at };
+    if (best && best.path && best.path.indexOf('-d' + DRAW + '-') < 0) best.old = true;
+    return best;
+  }
+  function lastLine(last) {
+    var t = new Date(last.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return 'Last sheet: ' + t + (last.who ? ' on ' + last.who : '') + ', ' + plural(last.magnets || 0, 'magnet') +
+      ((last.sheets || 1) > 1 ? ' on ' + plural(last.sheets, 'sheet') : '') + (last.names ? ': ' + last.names : '') + '.';
+  }
+  var lastSeq = 0;
+  async function renderLast() {
+    var ev = state.event; if (!ev) { $('last-sheet').hidden = true; return; }
+    var seq = ++lastSeq, last = await latestSheet();
+    if (seq !== lastSeq || !state.event || state.event.id !== ev.id) return;
+    state.shownLast = last;
     $('last-sheet').hidden = !last || !$('ready').hidden;
     if (!last) return;
-    var share = !!(last.file && asApp() && canSharePdf(last.file));
-    $('last-share').hidden = !share; $('last-open').hidden = share;
-    if (last.href) $('last-open').href = last.href;
-    $('last-text').textContent = 'Prints the same PDF again: ' + plural(last.magnets || 0, 'magnet') + ' on ' + plural(last.sheets || 1, 'sheet') +
-      ', from ' + new Date(last.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. The orders stay as they are.' +
-      ((last.sheets || 1) > 1 ? ' Only need one page? Pick it in the print screen.' : '');
+    $('last-share').hidden = true; $('last-open').hidden = false;
+    $('last-open').removeAttribute('href');
+    $('last-text').textContent = last.old ? lastLine(last) + ' It was made by an older version of the app, so reprint those orders from Printed instead.'
+      : lastLine(last) + ' Prints the same PDF again; the orders stay as they are.' + ((last.sheets || 1) > 1 ? ' Only need one page? Pick it in the print screen.' : '');
+    $('last-open').hidden = !!last.old;
   }
+  $('last-open').addEventListener('click', async function (e) {
+    e.preventDefault();
+    var shown = state.shownLast;
+    /* open the tab now (a tap is needed for that), then point it at the newest sheet */
+    var tab = null; try { tab = window.open('', '_blank'); } catch (err) {}
+    var last = await latestSheet();
+    if (!last || last.old) { if (tab) tab.close(); renderLast(); return; }
+    if (shown && last.at !== shown.at) {
+      /* another device printed since this was shown: say so, rather than print something unexpected */
+      if (tab) tab.close();
+      state.shownLast = last; renderLast();
+      window.alert('A newer sheet was printed since this was shown: ' + lastLine(last) + ' Tap Reprint last sheet again to print it.');
+      return;
+    }
+    var url = last.href;
+    if (last.path) { var sg = await sb.storage.from('sheets').createSignedUrl(last.path, 3600); url = sg && sg.data ? sg.data.signedUrl : null; }
+    if (!url) { if (tab) tab.close(); note('print-msg', 'That sheet could not be opened. Check the connection and try again.', 'bad'); return; }
+    if (tab && !tab.closed) tab.location.replace(url); else location.assign(url);
+  });
   $('last-share').addEventListener('click', function () {
     var last = state.lastSheet; if (!last || !last.file) return;
     navigator.share({ files: [last.file], title: 'Sona Magnets sheet' }).catch(function () {});
