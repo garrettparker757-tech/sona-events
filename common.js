@@ -189,33 +189,25 @@
     var r = overlayRect(ov, x, y, size);
     g.save(); g.beginPath(); g.rect(x, y, size, size); g.clip();
     g.drawImage(ov.img, r.x, r.y, r.w, r.h);
-    /* A frame that reaches the edge of the front carries on over the rim: its outermost edge is stretched out
-       into the part that rolls behind the magnet, corners too (so a navy border stays plain navy there).
-       The front is untouched; a magnet cut or pressed a hair off-centre then shows more frame, not a line of
-       photo outside it. Small logos do not reach the edge and are left alone. */
+    /* Does the overlay reach the edge of the front on all four sides (a frame)? Small logos do not, and are left alone. */
     var fx = x + (size - r.F) / 2, fy = y + (size - r.F) / 2, eps = r.F * 0.004;
     var gl = 0, gr = 0, gt = 0, gb = 0;
     if (r.x <= fx + eps && r.x + r.w >= fx + r.F - eps) { gl = Math.max(0, r.x - x); gr = Math.max(0, x + size - (r.x + r.w)); }
     if (r.y <= fy + eps && r.y + r.h >= fy + r.F - eps) { gt = Math.max(0, r.y - y); gb = Math.max(0, y + size - (r.y + r.h)); }
-    /* A frame all the way round: first the whole frame again, a little bigger, into the rim only (outside the front),
-       so its outer border reaches the edge of the print. Plain drawImage, which every browser draws the same way;
-       the edge stretch below then sharpens the outermost line where the browser allows it. */
+    /* A frame all the way round carries on over the rim: the whole frame is drawn again, a little bigger, into
+       the four strips outside the front only, so its outer border reaches the edge of the print. Each strip is a
+       plain rectangle clip and a plain drawImage, which every phone, tablet and computer draws the same way, so
+       a sheet printed from the iPad matches one printed from an iPhone. The front is never touched. */
     if (gl > 0 && gr > 0 && gt > 0 && gb > 0) {
       var k = size / r.F, mx = x + size / 2, my = y + size / 2;
-      g.save(); g.beginPath(); g.rect(x, y, size, size); g.rect(fx + r.F, fy, -r.F, r.F); g.clip();
-      g.drawImage(ov.img, mx + (r.x - mx) * k, my + (r.y - my) * k, r.w * k, r.h * k);
-      g.restore();
+      var bx = mx + (r.x - mx) * k, by = my + (r.y - my) * k, bw = r.w * k, bh = r.h * k;
+      [[x, y, size, fy - y], [x, fy + r.F, size, y + size - fy - r.F], [x, fy, fx - x, r.F], [fx + r.F, fy, x + size - fx - r.F, r.F]].forEach(function (s) {
+        if (s[2] <= 0 || s[3] <= 0) return;
+        g.save(); g.beginPath(); g.rect(s[0], s[1], s[2], s[3]); g.clip();
+        g.drawImage(ov.img, bx, by, bw, bh);
+        g.restore();
+      });
     }
-    var e = Math.max(1, Math.min(3, Math.round(ov.iw / 500))), lap = 0.6;   /* how much of the edge to stretch, and a hair of overlap so no seam shows */
-    function edge(sx, sy, sw, sh, dx, dy, dw, dh) { if (dw > 0.25 && dh > 0.25) g.drawImage(ov.img, sx, sy, sw, sh, dx, dy, dw, dh); }
-    edge(0, 0, e, ov.ih, r.x - gl, r.y, gl + lap, r.h);
-    edge(ov.iw - e, 0, e, ov.ih, r.x + r.w - lap, r.y, gr + lap, r.h);
-    edge(0, 0, ov.iw, e, r.x, r.y - gt, r.w, gt + lap);
-    edge(0, ov.ih - e, ov.iw, e, r.x, r.y + r.h - lap, r.w, gb + lap);
-    if (gl && gt) edge(0, 0, e, e, r.x - gl, r.y - gt, gl + lap, gt + lap);
-    if (gr && gt) edge(ov.iw - e, 0, e, e, r.x + r.w - lap, r.y - gt, gr + lap, gt + lap);
-    if (gl && gb) edge(0, ov.ih - e, e, e, r.x - gl, r.y + r.h - lap, gl + lap, gb + lap);
-    if (gr && gb) edge(ov.iw - e, ov.ih - e, e, e, r.x + r.w - lap, r.y + r.h - lap, gr + lap, gb + lap);
     g.restore();
   }
   /* Guests only look at the overlay, so if the careful way of loading fails, the plain way is fine. */
