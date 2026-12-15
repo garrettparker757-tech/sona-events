@@ -97,7 +97,7 @@
         var at = slotXY(G, i);
         pdfCell(doc, T, G, at.x, at.y, fns.image(slot), 'photo-' + fns.key(slot), fns.label ? fns.label(slot) : '');
       });
-      pdfFooter(doc, G, (infoPrefix ? infoPrefix + '  |  ' : '') + 'Sheet ' + (p + 1) + ' of ' + pages.length);
+      pdfFooter(doc, G, (infoPrefix ? infoPrefix + '  |  ' : '') + 'Sheet ' + (p + 1) + ' of ' + pages.length + (window.SONA && window.SONA.build ? '  |  v' + window.SONA.build : ''));
     });
     return { blob: doc.output('blob'), sheets: pages.length, magnets: slots.length };
   }

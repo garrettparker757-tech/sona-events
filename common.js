@@ -194,19 +194,22 @@
     var gl = 0, gr = 0, gt = 0, gb = 0;
     if (r.x <= fx + eps && r.x + r.w >= fx + r.F - eps) { gl = Math.max(0, r.x - x); gr = Math.max(0, x + size - (r.x + r.w)); }
     if (r.y <= fy + eps && r.y + r.h >= fy + r.F - eps) { gt = Math.max(0, r.y - y); gb = Math.max(0, y + size - (r.y + r.h)); }
-    /* A frame all the way round carries on over the rim: the whole frame is drawn again, a little bigger, into
-       the four strips outside the front only, so its outer border reaches the edge of the print. Each strip is a
-       plain rectangle clip and a plain drawImage, which every phone, tablet and computer draws the same way, so
-       a sheet printed from the iPad matches one printed from an iPhone. The front is never touched. */
+    /* A frame all the way round carries on over the rim, so its outer border reaches the edge of the print.
+       The rim is made on a spare canvas: the frame a little bigger, then the whole front wiped out of it with
+       clearRect, then laid over the square. No clipping tricks, so every phone, tablet and computer draws the
+       same sheet, and nothing of the bigger frame can ever land on the front. */
     if (gl > 0 && gr > 0 && gt > 0 && gb > 0) {
-      var k = size / r.F, mx = x + size / 2, my = y + size / 2;
-      var bx = mx + (r.x - mx) * k, by = my + (r.y - my) * k, bw = r.w * k, bh = r.h * k;
-      [[x, y, size, fy - y], [x, fy + r.F, size, y + size - fy - r.F], [x, fy, fx - x, r.F], [fx + r.F, fy, x + size - fx - r.F, r.F]].forEach(function (s) {
-        if (s[2] <= 0 || s[3] <= 0) return;
-        g.save(); g.beginPath(); g.rect(s[0], s[1], s[2], s[3]); g.clip();
-        g.drawImage(ov.img, bx, by, bw, bh);
-        g.restore();
-      });
+      var n = Math.ceil(size), k = size / r.F, half = size / 2;
+      var rim = drawOverlay.rim || (drawOverlay.rim = document.createElement('canvas'));
+      if (rim.width !== n || rim.height !== n) { rim.width = n; rim.height = n; }
+      var rg = rim.getContext('2d');
+      rg.setTransform(1, 0, 0, 1, 0, 0); rg.clearRect(0, 0, n, n);
+      rg.imageSmoothingQuality = 'high';
+      rg.drawImage(ov.img, half + (r.x - x - half) * k, half + (r.y - y - half) * k, r.w * k, r.h * k);
+      /* the front, to whole pixels (a hair inside its edge, so no seam shows) */
+      var c0 = Math.ceil(fx - x), c1 = Math.floor(fx - x + r.F), d0 = Math.ceil(fy - y), d1 = Math.floor(fy - y + r.F);
+      rg.clearRect(c0, d0, c1 - c0, d1 - d0);
+      g.drawImage(rim, x, y);
     }
     g.restore();
   }

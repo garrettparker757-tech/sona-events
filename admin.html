@@ -258,6 +258,10 @@
           <button class="btn primary" type="button" id="print-one">Print full sheets</button>
           <button class="btn" type="button" id="print-all">Print everything waiting</button>
         </div>
+        <div class="card soft stalebar" id="stale-bar" hidden role="alert">
+          <p><strong>This page is out of date.</strong> Update before you print, so every device prints the same.</p>
+          <button class="btn primary" type="button" id="stale-go">Update now</button>
+        </div>
         <p class="note" id="print-msg" role="status"></p>
         <div class="card soft ready" id="ready" hidden>
           <p id="ready-text"></p>
@@ -281,6 +285,11 @@
           </div>
           <p class="note" id="last-text"></p>
         </div>
+        <details class="fold" id="history">
+          <summary>Print history</summary>
+          <p class="note" id="history-msg" role="status"></p>
+          <ul class="histlist" id="history-list"></ul>
+        </details>
         <details class="fold">
           <summary>Printing checklist</summary>
           <ol class="checklist">

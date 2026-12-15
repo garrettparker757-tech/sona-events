@@ -104,3 +104,8 @@ alter table public.events add column if not exists plan_from timestamptz;
 -- and while the event is under its planned total (a first magnet is always allowed). Counted on the phone.
 -- get_event now also returns per_phone, planned and claimed (magnets since plan_from).
 alter table public.events add column if not exists per_phone integer not null default 1;
+
+-- 2026-12-14 print_log_sheet_path_and_names: print_log.path (the PDF in the sheets bucket) and print_log.names
+-- (orders on the sheet), for Print history on the staff page. Sheets are now kept two weeks.
+alter table public.print_log add column if not exists path text;
+alter table public.print_log add column if not exists names text;

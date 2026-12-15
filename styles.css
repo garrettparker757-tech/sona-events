@@ -483,3 +483,14 @@ body.ringing::after { content: ''; position: fixed; top: 0; right: 0; bottom: 0;
 /* Reprint last sheet, under the print buttons */
 .lastsheet { margin-top: 10px; padding-top: 10px; border-top: 2px dashed rgba(27, 31, 59, 0.2); }
 .lastsheet .note { margin: 6px 0 0; }
+
+/* Print history */
+.histlist { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.histrow { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 2px solid rgba(27, 31, 59, 0.2); border-radius: 12px; }
+.histtext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.histtext .note { margin: 0; overflow-wrap: anywhere; }
+.histrow .btn { flex: none; }
+
+.stalebar { border-color: #C0392B; background: #FDE7EC; display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.stalebar[hidden] { display: none; }
+.stalebar p { margin: 0; }

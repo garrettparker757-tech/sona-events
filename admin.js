@@ -137,7 +137,7 @@
     for (var round = 0; round < 20; round++) {
       var list = await sb.storage.from('sheets').list(eventId, { limit: 100 });
       if (list.error) throw list.error;
-      var old = (list.data || []).filter(function (f) { return f.name && (!olderThan || Date.now() - when(f.created_at) > olderThan); });
+      var old = (list.data || []).filter(function (f) { return f.name && f.id && (!olderThan || Date.now() - when(f.created_at) > olderThan); });
       if (!old.length) return;
       var del = await sb.storage.from('sheets').remove(old.map(function (f) { return eventId + '/' + f.name; }));
       if (del.error) throw del.error;
@@ -306,6 +306,7 @@
     [$('own-order'), $('add-order')].forEach(function (a) { if (asApp()) a.removeAttribute('target'); else { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener'); } });
     applyLayout();
     renderLast();
+    $('history').open = false; $('history-list').replaceChildren(); note('history-msg', '');
     /* the "How it works" sign matches how this event takes payment */
     $('sign-how').href = '/sign.html?sign=how' + (ev.free || kindOf(ev) === 'private' ? '&pay=free' : ev.pay_online && ev.show_prices !== false ? '' : '&pay=table') + (ev.booth ? '&booth=1' : '') + (onePer(ev) ? '&one=1' : '') + (ev.kind === 'private' ? '&kind=private' : '');
     $('set-name').value = ev.name; $('set-max').value = ev.max_magnets; $('set-planned').value = ev.planned || ''; $('set-perphone').value = ev.per_phone || 1;
@@ -391,7 +392,7 @@
     var qr = $('qr'); qr.replaceChildren();
     if (window.QRCode) new window.QRCode(qr, { text: url, width: 440, height: 440, correctLevel: window.QRCode.CorrectLevel.M });
     else qr.textContent = 'The QR code could not load. Reload the page.';
-    clearSheets(ev.id, 24 * 3600 * 1000).catch(function () {});
+    clearSheets(ev.id, 14 * 24 * 3600 * 1000).catch(function () {});
     renderEventInfo(); renderStatus();
     $('overlay-fold').open = kindOf(ev) === 'private';
     printLog = []; loadPrintLog();
@@ -2168,6 +2169,7 @@
   }
   function closeTab(w) { try { if (w && !w.closed) w.close(); } catch (err) {} }
   /* Saves the sheet where only staff can reach it and returns a link that works for 12 hours. */
+  var savedPaths = {};   /* signed link -> file path, so Print history can find the file again */
   function saveSheet(blob, folder) {
     var ev = state.event;
     folder = folder || (ev && ev.id) || 'signs';
@@ -2176,7 +2178,9 @@
       var up = await sb.storage.from('sheets').upload(path, blob, { contentType: 'application/pdf', upsert: false });
       if (up.error) return null;
       var signed = await sb.storage.from('sheets').createSignedUrl(path, 12 * 3600);
-      return signed.error || !signed.data ? null : signed.data.signedUrl;
+      if (signed.error || !signed.data) return null;
+      savedPaths[signed.data.signedUrl] = path;
+      return signed.data.signedUrl;
     })().catch(function () { return null; });
     return Promise.race([work, new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 25000); })]);
   }
@@ -2200,9 +2204,12 @@
     /* count the paper for the end-of-night summary */
     var otherId = state.partner ? state.partner.event.id : null, theirs = 0;
     pend.rows.forEach(function (r) { if (otherId && r.ev && r.ev.id === otherId) theirs += r.photo.qty; });
-    var logs = [{ event_id: state.event.id, sheets: pend.sheets || 0, magnets: (pend.magnets || 0) - theirs, device: DEVICE }];
+    var seenOrder = {}, names = [];
+    pend.rows.forEach(function (r) { if (!seenOrder[r.order.id]) { seenOrder[r.order.id] = 1; names.push('#' + r.order.order_no + ' ' + r.order.guest_name); } });
+    var logs = [{ event_id: state.event.id, sheets: pend.sheets || 0, magnets: (pend.magnets || 0) - theirs, device: DEVICE,
+      path: savedPaths[$('ready-open').href] || null, names: names.join(', ').slice(0, 900) }];
     if (theirs) logs.push({ event_id: otherId, sheets: 0, magnets: theirs, device: DEVICE });
-    sb.from('print_log').insert(logs).then(function () { loadPrintLog(); }, function () {});
+    sb.from('print_log').insert(logs).then(function () { loadPrintLog(); if ($('history').open) loadHistory(); }, function () {});
     var finished = [];
     pend.rows.forEach(function (r) {
       var o = r.order;
@@ -2241,6 +2248,53 @@
   $('ready-done').addEventListener('click', function () { $('ready').hidden = true; renderOrders(); renderLast(); });
   /* Reprint last sheet: the same PDF again, exactly as printed. Nothing in the orders changes.
      Kept on this device: the file itself until the page reloads, and its link (good for 12 hours) after that. */
+  /* ---------- Print history: every sheet printed at this event, newest first, to open and print again ---------- */
+  async function loadHistory() {
+    var ev = state.event, list = $('history-list'); if (!ev) return;
+    note('history-msg', 'Loading.');
+    try {
+      var files = await sb.storage.from('sheets').list(ev.id, { limit: 200, sortBy: { column: 'created_at', order: 'desc' } });
+      if (files.error) throw files.error;
+      var logs = await sb.from('print_log').select('path, sheets, magnets, names, created_at').eq('event_id', ev.id).not('path', 'is', null);
+      var byPath = {}; (logs.data || []).forEach(function (l) { byPath[l.path] = l; });
+      var pdfs = (files.data || []).filter(function (f) { return f.id && /\.pdf$/i.test(f.name); }).map(function (f) { return ev.id + '/' + f.name; });
+      if (!state.event || state.event.id !== ev.id) return;
+      list.replaceChildren();
+      if (!pdfs.length) { note('history-msg', 'Nothing printed yet. Every sheet you print shows up here.'); return; }
+      var signed = await sb.storage.from('sheets').createSignedUrls(pdfs, 12 * 3600);
+      var urls = {}; ((signed && signed.data) || []).forEach(function (x) { if (x.signedUrl) urls[x.path] = x.signedUrl; });
+      var meta = {}; (files.data || []).forEach(function (f) { meta[ev.id + '/' + f.name] = f; });
+      pdfs.forEach(function (path) {
+        var l = byPath[path], f = meta[path], at = new Date(when((l && l.created_at) || f.created_at));
+        var li = el('li', 'histrow');
+        var txt = el('div', 'histtext');
+        txt.appendChild(el('strong', null, at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (at.toDateString() === new Date().toDateString() ? '' : ', ' + at.toLocaleDateString([], { month: 'short', day: 'numeric' }))));
+        txt.appendChild(el('span', 'note', l ? plural(l.magnets || 0, 'magnet') + ' on ' + plural(l.sheets || 1, 'sheet') + (l.names ? ': ' + l.names : '') : 'Sheet made before history was kept (or one that was cancelled).'));
+        li.appendChild(txt);
+        var a = el('a', 'btn small', 'Open to reprint'); a.target = '_blank'; a.rel = 'noopener';
+        if (urls[path]) a.href = urls[path]; else { a.removeAttribute('href'); a.textContent = 'Could not load'; }
+        li.appendChild(a);
+        list.appendChild(li);
+      });
+      note('history-msg', 'Opening one prints the same PDF again. The orders stay as they are. Kept for two weeks.');
+    } catch (err) {
+      if (!lostSession(err)) note('history-msg', 'The history could not load. Check the connection and open it again.', 'bad');
+    }
+  }
+  $('history').addEventListener('toggle', function () { if ($('history').open) loadHistory(); });
+  /* ---------- is this page the newest version? Checked every minute and whenever the page comes back into view ---------- */
+  async function checkBuild() {
+    try {
+      var res = await fetch('/config.js?ts=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return;
+      var m = /build:\s*'([^']+)'/.exec(await res.text());
+      $('stale-bar').hidden = !(m && window.SONA.build && m[1] !== window.SONA.build);
+    } catch (err) {}
+  }
+  $('stale-go').addEventListener('click', function () { location.reload(); });
+  setInterval(checkBuild, 60000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) checkBuild(); });
+  checkBuild();
   function lastKey() { return 'sona-last-sheet-' + (state.event ? state.event.id : ''); }
   function keepLast(pend) {
     var href = $('ready-open').href;
@@ -2295,7 +2349,7 @@
       var buf = await C.signPdf(href);
       var blob = new Blob([buf], { type: 'application/pdf' }), url = URL.createObjectURL(blob);
       var inEvent = !$('view-event').hidden && state.event;
-      var link = await saveSheet(blob, inEvent ? state.event.id : 'signs'), go = link || url, opened = false;
+      var link = await saveSheet(blob, inEvent ? state.event.id + '/signs' : 'signs'), go = link || url, opened = false;
       if (!inEvent) tidySigns();
       if (tab && !tab.closed) { try { tab.location.replace(go); opened = true; } catch (err) { opened = false; } }
       signState.url = url; signState.file = pdfFile(blob, 'sona-magnets-' + label.replace(/[^a-z]+/gi, '-').toLowerCase().replace(/^-|-$/g, '') + '.pdf');
