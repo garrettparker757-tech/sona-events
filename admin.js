@@ -1189,6 +1189,12 @@
           box.appendChild(less); box.appendChild(out); box.appendChild(more);
           tile.appendChild(box);
         } else tile.appendChild(el('span', 'tileqty', p.printed_at ? 'Printed' + (p.qty > 1 ? ' x' + p.qty : '') : 'x' + p.qty));
+        if (o.order_photos.length > 1 && !heldElsewhere(p)) {
+          var del = el('button', 'tiledel', 'Delete'); del.type = 'button';
+          del.setAttribute('aria-label', 'Delete this photo from order ' + o.order_no);
+          del.addEventListener('click', function () { deletePhoto(o, p); });
+          tile.appendChild(del);
+        }
         thumbs.appendChild(tile);
       });
       li.appendChild(thumbs);
@@ -1687,8 +1693,40 @@
     if (order.status !== 'new') setOrder(order, { status: 'new' }); else loadOrders();
   });
   /* Simple layout: the photo screen is also where an order's copies and name are changed, or the order removed. */
+  function fixDeleteUi() {
+    var fx = state.fixing, n = fx ? fx.order.order_photos.length : 0;
+    $('fix-delete').hidden = !fx || n < 2 || heldElsewhere(fx.photo);
+    if (!$('fix-delete').hidden) $('fix-delete-note').textContent = 'Takes this photo out of the order (' + plural(n, 'photo') + ' now). It will not print.';
+  }
+  $('fix-delete-photo').addEventListener('click', function () {
+    var fx = state.fixing; if (fx) deletePhoto(fx.order, fx.photo, true);
+  });
+  /* One photo out of an order with several, after a clear question. The order keeps at least one photo. */
+  async function deletePhoto(o, p, fromFix) {
+    if (o.order_photos.length < 2) return;
+    var all = o.order_photos, at = all.indexOf(p);
+    var say = 'Delete photo ' + (at + 1) + ' of ' + all.length + ' from order #' + o.order_no + ' for ' + o.guest_name +
+      (p.qty > 1 ? ' (' + p.qty + ' copies)' : '') + '?\n\n' + (p.printed_at ? 'It has already been printed. ' : 'It will not print. ') +
+      (o.paid_at ? 'The order is paid; nothing is refunded. ' : '') + 'The photo is deleted for good.';
+    if (!window.confirm(say)) return;
+    var r = await sb.from('order_photos').delete().eq('id', p.id).select('id');
+    if (lostSession(r.error)) { closeFix(); return; }
+    if (r.error || (r.data && !r.data.length)) { note(fromFix ? 'fix-msg' : 'queue-msg', 'That photo could not be deleted. Try again.', 'bad'); return; }
+    if (p.path) sb.storage.from('uploads').remove([p.path]).then(function () {}, function () {});
+    o.order_photos = all.filter(function (x) { return x !== p; });
+    /* nothing left to print in it: it belongs under Printed */
+    if (o.status === 'new' && o.order_photos.every(function (x) { return x.printed_at; })) await setOrder(o, { status: 'printed' });
+    tell('Photo deleted from order #' + o.order_no + '. ' + plural(o.order_photos.length, 'photo') + ' left.', 'good');
+    if (fromFix && state.fixing && state.fixing.order.id === o.id) {
+      /* on to the photo that took its place, so the order can be gone through without backing out */
+      var next = o.order_photos[Math.min(at, o.order_photos.length - 1)];
+      closeFix(); openFix(o, next);
+    }
+    loadOrders();
+  }
   function fixOrderUi() {
     var fx = state.fixing, box = $('fix-order');
+    fixDeleteUi();
     box.hidden = !fx || !simpleOn();
     if (box.hidden) return;
     var o = fx.order, p = fx.photo, open = o.status === 'new' && !p.printed_at && !heldElsewhere(p);
