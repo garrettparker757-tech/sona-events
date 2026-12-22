@@ -531,6 +531,11 @@ label#booth-on { cursor: pointer; }
 .order.simple.opened { align-items: start; }
 .order.simple.two .slimact .btn { padding-left: 12px; padding-right: 12px; }
 .order.simple.paying.two .slimact .btn { padding-left: 10px; padding-right: 10px; }
+/* phones: Add to sheet and Reprint now share one line under the order */
+@media (max-width: 560px) {
+  .order.simple.two:not(.paying) .slimact { grid-column: 1 / -1; flex-wrap: nowrap; }
+  .order.simple.two:not(.paying) .slimact .btn { flex: 1 1 0; }
+}
 .grid2.simple.money .seg.small button { padding: 11px 4px; font-size: 0.95rem; white-space: nowrap; }
 .grid2.simple #orders-empty:empty { display: none; }
 .grid2.simple .latebar { animation: none; }
