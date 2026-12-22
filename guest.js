@@ -11,7 +11,10 @@
   /* Staff mode (/e/<event>?staff=1): a signed-in staff member makes an order themselves.
      Same photo tools, but no prices or payment, any event status, and it goes straight to the print queue. */
   var STAFF = STAFF_PATH || new URLSearchParams(location.search).get('staff') === '1';
-  var DKEY = (STAFF ? 'staff|' : '') + slug;   /* staff and guest drafts on one device stay apart */
+  /* Staff adding photos to an order they already made (/admin/order/<event>?add=<order>). Photos picked for it are kept
+     apart from any other order being put together on this device, so one customer's photos never land on another's order. */
+  var STAFF_ADD = STAFF && /^[0-9a-f-]{36}$/i.test(new URLSearchParams(location.search).get('add') || '') ? new URLSearchParams(location.search).get('add').toLowerCase() : null;
+  var DKEY = STAFF_ADD ? 'staff-add|' + STAFF_ADD : (STAFF ? 'staff|' : '') + slug;   /* staff and guest drafts on one device stay apart */
 
   var state = { event: null, items: [], editing: null, nextId: 1, orderId: null, sending: false, busy: false, overlay: null, addTo: null };
   /* Private events can hide prices: the host pays, not the guest. */
@@ -345,7 +348,8 @@
     $('addto').hidden = !a;
     if (a) {
       $('addto-title').textContent = 'Adding to order ' + a.no + ' for ' + a.name;
-      $('addto-text').textContent = 'It already has ' + plural(a.have, 'magnet') + '. Choose more photos below. You pay one price for the whole order, so packs still save you money.';
+      $('addto-text').textContent = STAFF ? 'It has ' + plural(a.have, 'magnet') + ' now.' + (a.printed ? ' The ones already printed stay printed. Only the new photos go to print.' : ' The new photos go on the same order.')
+        : 'It already has ' + plural(a.have, 'magnet') + '. Choose more photos below. You pay one price for the whole order, so packs still save you money.';
     }
     ul.replaceChildren();
     state.items.forEach(function (it, idx) {
@@ -1004,6 +1008,7 @@
     if (m.indexOf('TOO_MANY') >= 0 || m.indexOf('BAD_PHOTOS') >= 0) return 'That is more magnets than one order allows. Go back, remove a photo, and try again.';
     if (m.indexOf('BAD_NAME') >= 0) return 'Please type your name.';
     if (m.indexOf('MISSING_UPLOAD') >= 0) return 'A photo did not finish sending. Tap the yellow button to try again.';
+    if (m.indexOf('ORDER_GONE') >= 0) return 'This order was removed on the staff page, so nothing was added. Go back to the staff page to start a new order.';
     if (m.indexOf('NOT_STAFF') >= 0 || m.indexOf('JWT') >= 0) return 'You are not signed in any more. Sign in on the staff page in this browser, then come back and press the button again. Your photos are kept.';
     return 'Your order did not go through, most likely because of a weak signal. Tap the yellow button to try again, or ask us at the table.';
   }
@@ -1071,7 +1076,9 @@
           else if (state.overlay && x.os != null && isFinite(x.os)) { row.ov_scale = x.os; row.ov_x = x.ox == null ? 0.5 : x.ox; row.ov_y = x.oy == null ? 0.5 : x.oy; }
           return row;
         });
-        res = state.addTo
+        res = state.addTo && STAFF
+          ? await staffAdd(photos)
+          : state.addTo
           ? await sb.rpc('add_to_order', { p_order_id: state.orderId, p_photos: photos })
           : STAFF
           ? await sb.rpc('staff_submit_order', { p_event_id: state.event.id, p_order_id: state.orderId, p_name: name, p_photos: photos, p_note: $('guest-note').value.trim() })
@@ -1079,10 +1086,10 @@
               p_slug: slug, p_order_id: state.orderId, p_name: name,
               p_contact: $('guest-contact').value.trim(), p_photos: photos, p_note: $('guest-note').value.trim()
             });
-        if (!res.error || /EVENT_CLOSED|TOO_MANY|BAD_|NOT_STAFF|ALREADY_/.test(String(res.error.message || ''))) break;
+        if (!res.error || /EVENT_CLOSED|TOO_MANY|BAD_|NOT_STAFF|ALREADY_|ORDER_GONE/.test(String(res.error.message || ''))) break;
         await wait(1200 * (attempt + 1));
       }
-      if (res.error && state.addTo && /ALREADY_|BAD_ORDER/.test(String(res.error.message || ''))) {
+      if (res.error && state.addTo && !STAFF && /ALREADY_|BAD_ORDER/.test(String(res.error.message || ''))) {
         /* the order was paid or started printing meanwhile: these photos become their own order */
         var was = state.addTo.no;
         state.addTo = null; state.orderId = null;
@@ -1121,8 +1128,12 @@
       if (STAFF) {
         $('done-hello').textContent = 'Added to the print queue';
         $('done-text').textContent = plural(count, 'magnet') + ' for "' + name + '". It is on the staff page now, ready to print with everything else.';
+        if (adding) {
+          $('done-hello').textContent = 'Added to order ' + orderNo;
+          $('done-text').textContent = plural(total(), 'new magnet') + ' for "' + name + '", ' + plural(count, 'magnet') + ' in all. ' + (total() === 1 ? 'The new one is' : 'The new ones are') + ' under To print on the staff page.';
+        }
       }
-      if (STAFF) { state.lastSent = { id: orderId, no: orderNo, name: name, items: state.items.slice() }; resetPrint(); $('print-box').hidden = false; }
+      if (STAFF) { state.lastSent = { id: orderId, no: orderNo, name: name, items: state.items.slice(), adding: adding }; resetPrint(); $('print-box').hidden = false; }
       /* photo booth: keep their picture on this phone, for the Save button on the last page */
       state.myCount = count;
       if (isBooth()) keepMake(orderId, state.items);
@@ -1190,6 +1201,7 @@
   });
   $('last-add').addEventListener('click', goAdd);
   $('addto-cancel').addEventListener('click', async function () {
+    if (STAFF) { state.items = []; await draftClear(); location.assign('/admin?event=' + encodeURIComponent(slug)); return; }
     state.addTo = null; state.orderId = null;
     state.items.forEach(function (x) { x.uploaded = null; });
     if (state.items.length) saveDraft(); else await draftClear();
@@ -1211,6 +1223,7 @@
   $('again').addEventListener('click', function () {
     /* after coming back from Square the page skipped its usual set-up, so start it fresh */
     if (state.fromSquare) { location.assign(location.pathname); return; }
+    if (STAFF_ADD) { location.assign(location.pathname + '?staff=1'); return; }   /* a new order, not this one again */
     $('track').hidden = true; $('add-more').hidden = true; $('print-box').hidden = true; state.lastSent = null; resetPrint();
     $('guest-name').value = ''; $('guest-note').value = ''; $('note-wrap').hidden = true; $('note-open').hidden = false; renderPhotos(); showLastOrder(); showPhotos(true); });
 
@@ -1310,7 +1323,7 @@
   function resetPrint() {
     if (printed.url) { try { URL.revokeObjectURL(printed.url); } catch (err) {} }
     printed = { busy: false, url: null, file: null, rows: null, out: null, marked: false };
-    $('print-now').hidden = false; $('print-now').disabled = false; $('print-now').textContent = 'Print this order now';
+    $('print-now').hidden = false; $('print-now').disabled = false; $('print-now').textContent = state.lastSent && state.lastSent.adding ? 'Print just the new magnets now' : 'Print this order now';
     $('print-links').hidden = true; note('print-msg', '');
   }
   async function saveSheet(blob) {
@@ -1338,7 +1351,9 @@
     sb.from('print_log').insert({ event_id: state.event.id, sheets: printed.out.sheets || 0, magnets: printed.out.magnets || 0, device: dev,
       device_label: deviceKind() + ' ' + dev.slice(4, 8), path: printed.path || null,
       names: last ? ('#' + last.no + ' ' + (last.name || '')).trim().slice(0, 200) : null }).then(function () {}, function () {});
-    if (last) await sb.from('orders').update({ status: 'printed' }).eq('id', last.id).eq('status', 'new');
+    /* photos were added to an order: it is only finished once nothing else in it is waiting */
+    var rest = last && last.adding ? await sb.from('order_photos').select('id').eq('order_id', last.id).is('printed_at', null).limit(1) : null;
+    if (last && !(rest && (rest.error || rest.data.length))) await sb.from('orders').update({ status: 'printed' }).eq('id', last.id).eq('status', 'new');
     note('print-msg', 'Marked as printed on the staff page. Print at 100% (Actual size) on Letter paper. On an iPhone: Share, then Print.', 'good');
   }
   async function printNow() {
@@ -1359,6 +1374,7 @@
       var r = await sb.from('order_photos').select('id, path, qty, printed_at').eq('order_id', last.id);
       if (r.error) throw r.error;
       var rows = r.data || [];
+      if (last.adding) rows = rows.filter(function (p) { return last.items.some(function (x) { return x.uploaded === p.path; }); });
       if (!rows.length) throw new Error('EMPTY');
       /* reserve the magnets first, so the other phone cannot put them on its own sheet */
       var need = rows.filter(function (p) { return !p.printed_at; }).map(function (p) { return p.id; });
@@ -1449,6 +1465,48 @@
     saveDraft();
   }
 
+  /* ---------- staff: add photos to an order already made, printed or not ----------
+     The photos go straight onto the order (staff may do that in the database rules), and an order that was finished
+     goes back under To print. Safe to run again after a dropped connection: a photo already on the order is skipped. */
+  function within(v, lo, hi, or) { v = Number(v); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : or; }
+  async function staffAdd(photos) {
+    var id = state.orderId, a = state.addTo;
+    var put = await sb.from('order_photos').upsert(photos.map(function (x) {
+      return { order_id: id, path: x.path, qty: x.qty, crop_zoom: within(x.zoom, 1, 4, 1), crop_x: within(x.cx, 0, 1, 0.5), crop_y: within(x.cy, 0, 1, 0.5),
+        crop_fit: !!x.fit, fit_zoom: within(x.fit_zoom, 1, 4, 1), fit_x: within(x.fit_x, 0, 1, 0.5), fit_y: within(x.fit_y, 0, 1, 0.5),
+        ov_scale: x.ov_scale == null ? null : within(x.ov_scale, 0.1, 2, null), ov_x: x.ov_x == null ? null : within(x.ov_x, -0.5, 1.5, null), ov_y: x.ov_y == null ? null : within(x.ov_y, -0.5, 1.5, null),
+        ov_off: !!x.ov_off };
+    }), { onConflict: 'path', ignoreDuplicates: true });
+    if (put.error) return { error: put.error.code === '23503' ? { message: 'ORDER_GONE' } : put.error };
+    var o = await sb.from('orders').update({ status: 'new', ready_at: null }).eq('id', id).select('order_no, order_photos(qty)').maybeSingle();
+    if (o.error) return { error: o.error };
+    if (!o.data) return { error: { message: 'ORDER_GONE' } };
+    return { data: [{ order_no: o.data.order_no || a.no, magnets: (o.data.order_photos || []).reduce(function (n, p) { return n + p.qty; }, 0) }] };
+  }
+  /* true when the order is open for adding; otherwise the page says why and stops, never quietly making a new order */
+  async function startStaffAdd(ev) {
+    var r = null;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      r = await sb.from('orders').select('id, order_no, guest_name, order_photos(qty, printed_at)').eq('id', STAFF_ADD).eq('event_id', ev.id).maybeSingle();
+      if (!r.error) break;
+      await wait(800 * (attempt + 1));
+    }
+    if (r.error || !r.data) {
+      closed(r.error ? 'The order could not be opened' : 'Order not found', r.error ? 'Check the connection, then reload this page.' : 'It may have been removed. Go back to the staff page to check.');
+      return false;
+    }
+    var o = r.data, keep = state.addTo && state.addTo.id === STAFF_ADD ? state.addTo.stamp : null;
+    state.addTo = { id: STAFF_ADD, no: o.order_no, name: o.guest_name, stamp: keep || Date.now().toString(36),
+      have: o.order_photos.reduce(function (n, p) { return n + p.qty; }, 0), printed: o.order_photos.some(function (p) { return p.printed_at; }) };
+    state.orderId = STAFF_ADD;
+    $('guest-name').value = o.guest_name;
+    document.title = 'Add to order ' + o.order_no + ' | ' + ev.name;
+    $('event-name').textContent = 'Add photos: ' + ev.name;
+    $('welcome').textContent = '';
+    $('addto-cancel').textContent = 'Cancel';
+    return true;
+  }
+
   async function startStaff() {
     document.body.classList.add('staffmode');
     var who = await sb.auth.getSession().catch(function () { return null; });
@@ -1479,6 +1537,7 @@
       if (pic) state.overlay = { img: pic.img, iw: pic.iw, ih: pic.ih, scale: Number(ev.overlay_scale) || 1, cx: ev.overlay_x == null ? 0.5 : Number(ev.overlay_x), cy: ev.overlay_y == null ? 0.5 : Number(ev.overlay_y) };
     }
     await draftRestore();
+    if (STAFF_ADD && !(await startStaffAdd(ev))) return;
     renderPhotos();
     show('view-photos');
   }

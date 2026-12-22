@@ -1283,6 +1283,7 @@
         unpay.addEventListener('click', function () { setOrder(o, { paid_at: null, paid_amount: null }); });
         actions.appendChild(unpay);
       }
+      if (isHome()) actions.appendChild(addLink(o, 'btn small'));
       var gone = el('button', 'btn small danger', 'Remove order'); gone.type = 'button';
       gone.addEventListener('click', function () { removeOrder(o); });
       actions.appendChild(gone);
@@ -1380,9 +1381,23 @@
     var cost = costOf(o);
     return button(cls, 'Mark paid' + (cost != null ? ' ' + C.money(cost) : ''), '', function () { setOrder(o, { paid_at: new Date().toISOString(), paid_amount: cost }); });
   }
+  /* Home orders: more photos for an order already made, printed or not. Opens the same page as Add photos, set to this order. */
+  function addLink(o, cls) {
+    var a = el('a', cls, '+ Add photos');
+    a.href = '/admin/order/' + encodeURIComponent(state.event.slug) + '?staff=1&add=' + encodeURIComponent(o.id);
+    if (!asApp()) { a.target = '_blank'; a.rel = 'noopener'; }
+    a.setAttribute('aria-label', 'Add photos to the order for ' + o.guest_name);
+    a.addEventListener('click', function (e) { e.stopPropagation(); });
+    return a;
+  }
+  /* magnets of a partly printed order that still have to print */
+  function leftIn(o) { return o.order_photos.reduce(function (n, p) { return n + (p.printed_at ? 0 : p.qty); }, 0); }
   function printAgain(o) {
     /* a magnet that came out wrong needs one more copy, not the whole group again */
-    if (o.status !== 'new' && o.order_photos.length === 1) makeSheets('photo', o, o.order_photos[0]); else makeSheets('order', o);
+    if (o.status !== 'new' && o.order_photos.length === 1) makeSheets('photo', o, o.order_photos[0]);
+    /* some of it is printed already (photos were added, or part went on a full sheet): only the rest */
+    else if (o.status === 'new' && leftIn(o) && leftIn(o) < magnetsIn(o)) makeSheets('rest', o);
+    else makeSheets('order', o);
     toPrintCard();
   }
   /* Simple layout: photo, name, and the one thing to do next. An order with one photo opens straight into the photo;
@@ -1432,7 +1447,7 @@
     mid.appendChild(who);
     var size = one && count > 1 ? count + ' copies' : plural(count, 'magnet') + (o.order_photos.length > 1 && o.order_photos.length !== count ? ', ' + plural(o.order_photos.length, 'photo') : ''), at = lastPrinted(o);
     var line = el('div', 'row');
-    line.appendChild(el('span', 'note', waiting ? size + (partly ? ', partly printed' : '') + (isBooth() || isHome() ? '' : ', ' + clock(when(o.created_at)))
+    line.appendChild(el('span', 'note', waiting ? size + (partly ? ', ' + leftIn(o) + ' left to print' : '') + (isBooth() || isHome() ? '' : ', ' + clock(when(o.created_at)))
       : 'Printed' + (at ? ' ' + clock(at) : '') + (count > 1 ? ', ' + size : '')));
     if (busy) line.appendChild(el('span', 'chip held', 'On another device'));
     if (money && !o.staff_made) {
@@ -1448,6 +1463,7 @@
       more.setAttribute('aria-expanded', String(opened)); more.setAttribute('aria-label', (opened ? 'Close' : 'Open') + ' the order for ' + o.guest_name);
       line.appendChild(more);
     }
+    if (isHome()) line.appendChild(addLink(o, 'rowmore rowadd'));
     mid.appendChild(line);
     li.appendChild(mid);
     if (act.children.length) li.appendChild(act);
@@ -2279,6 +2295,7 @@
     if (!window.jspdf) { note('print-msg', 'The PDF tool did not load. Reload the page.', 'bad'); return; }
     var rows;
     if (mode === 'order') rows = order.order_photos.map(function (p) { return { order: order, photo: p }; });
+    else if (mode === 'rest') { rows = order.order_photos.filter(function (p) { return !p.printed_at; }).map(function (p) { return { order: order, photo: p }; }); mode = 'order'; }
     /* one photo out of an order: a single replacement copy if it was printed before, else all its copies */
     else if (mode === 'photo') { rows = [{ order: order, photo: photo.printed_at ? Object.assign({}, photo, { qty: 1 }) : photo }]; mode = 'order'; }
     else { rows = waitingRows(); if (mode === 'full') rows = fullSheetRows(rows, layout().per); }

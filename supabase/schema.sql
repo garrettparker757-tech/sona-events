@@ -117,3 +117,7 @@ alter table public.print_log add column if not exists device_label text;
 -- 2026-12-21 events_home_orders: events.home, an event only staff add orders to (no QR code, payment or reminders
 -- on the staff page).
 alter table public.events add column if not exists home boolean not null default false;
+
+-- 2026-12-22 (page only, no database change): Home orders have "+ Add photos" on every order. The page inserts into
+-- order_photos and sets the order back to 'new' as signed-in staff (policies staff_all_order_photos / staff_all_orders);
+-- add_to_order stays the customers' way in and still refuses staff-made, paid or printed orders.
