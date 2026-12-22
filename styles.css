@@ -552,3 +552,11 @@ label#booth-on { cursor: pointer; }
   .grid2.home .toptools { grid-column: 1 / -1; }
   .grid2.home .toptools .row .btn { flex: 0 1 300px; }
 }
+
+/* guests: the yes button stays on screen while they look at the photo, however small the phone */
+.edfoot { position: sticky; bottom: -12px; z-index: 2; margin: 0 -6px; padding: 8px 6px 14px; background: var(--paper); }
+#editor .note:empty { display: none; }
+/* the picture comes first, right under the title, and the tools under it */
+#editor #ed-title { order: -3; }
+#editor #editor-canvas { order: -2; }
+#editor #ed-help { order: -1; }

@@ -450,17 +450,28 @@
     var files = Array.prototype.slice.call(fileList || []);
     if (!files.length || state.busy) return;
     state.busy = true;
-    var room = remaining(), failed = 0, skipped = 0;
+    /* "Choose another" on the adjust screen: the photo it is open on gives way once a new one is really ready */
+    var swap = state.swap && state.items.indexOf(state.swap) >= 0 ? state.swap : null; state.swap = null;
+    if (swap) { note('ed-msg', 'Getting your photo ready.'); $('editor-done').disabled = true; }
+    var room = remaining() + (swap ? swap.qty : 0), failed = 0, skipped = 0;
+    var fresh = FIRST_LOOK && room > 0 ? { items: [], at: 0, expect: Math.min(files.length, room), loading: true } : null;
     for (var i = 0; i < files.length; i++) {
       if (room <= 0) { skipped++; continue; }
       note('photo-msg', 'Opening photo ' + (i + 1) + ' of ' + files.length + '. One moment.');
       var photo = await C.loadPhoto(files[i]);
       if (photo) {
-        await addPhoto(photo);
+        if (swap) { state.items = state.items.filter(function (x) { return x !== swap; }); draftDropPhoto(swap.id); swap = null; }
+        var it = await addPhoto(photo);
         room--;
         renderPhotos();
-      } else { failed++; }
+        if (fresh) lookAdd(fresh, it);
+      } else {
+        failed++;
+        if (fresh) { fresh.expect = fresh.items.length + Math.min(files.length - i - 1, room); if (look === fresh) lookUi(); }
+      }
     }
+    if (fresh) lookLoaded(fresh);
+    if (swap) { $('editor-done').disabled = false; note('ed-msg', 'We could not open that photo. Please try a different one.', 'bad'); }
     var notes = [];
     if (failed) notes.push((failed === 1 ? 'One photo' : failed + ' photos') + ' could not be opened. Please try a different photo, or ask us at the table.');
     if (skipped) notes.push('One order holds ' + plural(state.event.max_magnets, 'magnet') + ', so ' + (skipped === 1 ? 'one photo was' : skipped + ' photos were') + ' left out.');
@@ -566,16 +577,62 @@
   }
   /* what the photo looked like when the editor opened, so Go back can put it back exactly */
   var EDIT_KEYS = ['zoom', 'cx', 'cy', 'fit', 'fz', 'fx', 'fy', 'os', 'ox', 'oy', 'ovOff'];
+  /* ---------- the first look: straight from choosing photos to adjusting them ----------
+     The adjust screen opens by itself on the first photo, while the others are still loading, and Looks good
+     moves on to the next one. "Use the rest as they are" leaves early. Staff adding photos themselves skip this. */
+  var FIRST_LOOK = !STAFF;
+  var look = null;   /* { items, at, expect: how many in all, loading, waiting: for the next to load, booth } */
+  function lookAdd(l, it) {
+    l.items.push(it);
+    if (l.items.length === 1) { look = l; openEditor(it); }
+    else if (look === l && l.waiting) { l.waiting = false; l.at++; openEditor(l.items[l.at]); }
+    else if (look === l) lookUi();
+  }
+  function lookLoaded(l) {
+    l.loading = false; l.expect = l.items.length;
+    if (look !== l) return;
+    if (l.waiting) lookEnd(); else lookUi();
+  }
+  function lookNext() {
+    var l = look;
+    if (l.at + 1 < l.items.length) { l.at++; openEditor(l.items[l.at]); }
+    else if (l.loading && l.expect > l.items.length) { l.waiting = true; lookUi(); }
+    else lookEnd();
+  }
+  function lookEnd() {
+    var wasBooth = look && look.booth;
+    look = null; closeEditor();
+    if (wasBooth && boothSingle()) goName(); else show('view-photos', 'photos-title');
+  }
+  function lookUi() {
+    var l = look, it = state.editing, more = !!l && l.at + 1 < l.expect;
+    $('editor-back').hidden = !!l;
+    $('ed-skip').hidden = !more; $('ed-other').hidden = !l || l.expect > 1;
+    $('ed-start').hidden = !(l && l.booth);
+    $('editor-done').disabled = !!(l && l.waiting) || booth.loading;
+    $('editor-done').textContent = !l ? 'Looks good' : l.waiting ? 'Opening the next photo' : more ? 'Looks good, next photo' : l.booth && boothSingle() ? 'Love it! Use this photo' : 'Looks good';
+    $('ed-title').textContent = !l ? 'Adjust your photo' : l.expect > 1 ? 'Photo ' + (l.at + 1) + ' of ' + l.expect : 'This is your magnet';
+    $('ed-again').textContent = it && it.snapped ? 'Retake' : 'Choose another';
+    note('ed-msg', l && it && it.small ? 'This photo is small, so it may print a little blurry.' : '');
+  }
+  $('ed-skip').addEventListener('click', lookEnd);
+  $('ed-again').addEventListener('click', function () {
+    /* the phone's camera or photos; what is on screen stays if they back out */
+    if (look && look.booth) { $('booth-retake').click(); return; }
+    state.swap = state.editing;
+    $('file-input').disabled = false; $('file-input').click();
+  });
+  $('ed-start').addEventListener('click', function () { look = null; state.editing = null; $('editor').hidden = true; $('booth-exit').click(); });
   function openEditor(it) {
     state.editBefore = {};
     EDIT_KEYS.forEach(function (k) { state.editBefore[k] = it[k]; });
     state.editing = it; state.editTarget = 'photo';
-    $('editor').hidden = false;
-    editor.draw(); syncMode(); syncZoom(); syncOv();
+    $('editor').hidden = false; $('editor').scrollTop = 0;
+    editor.draw(); syncMode(); syncZoom(); syncOv(); lookUi();
     try { $('editor-done').focus({ preventScroll: true }); } catch (err) {}
   }
   function closeEditor() {
-    state.editing = null; $('editor').hidden = true; renderPhotos(); boothDraw();
+    state.editing = null; state.swap = null; $('editor').hidden = true; renderPhotos(); boothDraw();
     if (state.returnToCheck) { state.returnToCheck = false; goCheck(); }
   }
   $('zoom').addEventListener('input', function () {
@@ -588,14 +645,15 @@
   });
   $('zoom-in').addEventListener('click', function () { zoomBy(1); });
   $('zoom-out').addEventListener('click', function () { zoomBy(-1); });
-  $('editor-done').addEventListener('click', closeEditor);
+  $('editor-done').addEventListener('click', function () { if (look) lookNext(); else closeEditor(); });
   $('editor-back').addEventListener('click', function () {
     var it = state.editing, before = state.editBefore;
     if (it && before) { EDIT_KEYS.forEach(function (k) { it[k] = before[k]; }); it.rev = (it.rev || 0) + 1; saveDraft(); }
     closeEditor();
   });
-  $('editor').addEventListener('click', function (e) { if (e.target === this) closeEditor(); });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && state.editing) closeEditor(); });
+  /* a stray tap beside the card does not skip the first look */
+  $('editor').addEventListener('click', function (e) { if (e.target === this && !look) closeEditor(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && state.editing) { look = null; closeEditor(); } });
 
   /* ---------- photo booth: one photo per guest, taken or picked on the phone ----------
      The first screen asks which: "Take a photo now" opens the phone's own camera (back camera first, full
@@ -664,20 +722,24 @@
   /* a photo from the camera here (snapped), or one picked from the phone */
   async function boothTake(file, snapped, replace) {
     if (booth.loading) return false;
-    booth.loading = true; $('booth-use').disabled = true;
+    booth.loading = true; $('booth-use').disabled = true; $('editor-done').disabled = true;
     var photo = null;
     try { photo = file ? await C.loadPhoto(file) : null; } catch (err) { photo = null; }
-    booth.loading = false; $('booth-use').disabled = false;
+    booth.loading = false; $('booth-use').disabled = false; $('editor-done').disabled = false;
     /* the photo on screen stays until the new one is really ready */
-    if (!photo) { note('booth-msg', snapped ? 'That photo did not work. Please try again.' : 'We could not open that photo. Please try a different one.', 'bad'); return false; }
+    if (!photo) { boothSay(snapped ? 'That photo did not work. Please try again.' : 'We could not open that photo. Please try a different one.', 'bad'); return false; }
     if (replace) boothDrop();
     if (remaining() <= 0) { renderPhotos(); showPhotos(true); return false; }
     var it = await addPhoto(photo);
     it.snapped = !!snapped;
     note('booth-msg', ''); saveDraft();
     boothReview(it);
+    /* straight to adjusting it; the review screen is there behind it, for coming back from the name step */
+    if (FIRST_LOOK) { look = { items: [it], at: 0, expect: 1, loading: false, booth: true }; openEditor(it); }
     return true;
   }
+  /* the same line on the booth screen and on the adjust screen over it */
+  function boothSay(text, kind) { note('booth-msg', text, kind); if (state.editing) note('ed-msg', text, kind); }
   /* the photo on screen gives way to a new one (only once a new one is really chosen) */
   function boothDrop() {
     var it = booth.shot; booth.shot = null;
@@ -687,13 +749,13 @@
   $('booth-file').addEventListener('change', function () {
     var f = this.files && this.files[0]; this.value = '';
     if (!f) return;
-    note('booth-msg', 'Getting your photo ready.');
+    boothSay('Getting your photo ready.');
     boothTake(f, true, !$('booth-review').hidden);   /* a retake replaces the photo on screen */
   });
   $('booth-pick').addEventListener('change', async function () {
     var f = this.files && this.files[0]; this.value = '';
     if (!f) return;
-    note('booth-msg', 'Getting your photo ready.');
+    boothSay('Getting your photo ready.');
     await boothTake(f, false, !$('booth-review').hidden);
   });
   $('booth-retake').addEventListener('click', function () {

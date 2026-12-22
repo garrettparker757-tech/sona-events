@@ -255,8 +255,15 @@
       </div>
     </div>
     <p class="legend">This is the front of your magnet, exactly as it will look.</p>
-    <button class="btn primary wide big" type="button" id="editor-done">Looks good</button>
+    <p class="note" id="ed-msg" role="status"></p>
+    <div class="edfoot"><button class="btn primary wide big" type="button" id="editor-done">Looks good</button></div>
     <button class="btn wide" type="button" id="editor-back" aria-label="Go back without saving these changes">Go back</button>
+    <!-- right after choosing photos: these take the place of Go back -->
+    <button class="btn wide" type="button" id="ed-skip" hidden>Use the rest as they are</button>
+    <div class="zoomrow" id="ed-other" hidden>
+      <button class="btn" type="button" id="ed-again">Choose another</button>
+      <button class="btn" type="button" id="ed-start">Start over</button>
+    </div>
   </div>
 </div>
 
