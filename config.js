@@ -2,7 +2,7 @@
    What guests and staff may do is enforced by the database rules, not by this file. */
 window.SONA = {
   /* Changes with every update. The staff page checks it and offers to update itself; it also prints small on each sheet. */
-  build: '1217-1830',
+  build: '1221-2310',
   /* How magnets are drawn on a sheet. Raise it whenever that drawing changes: sheets saved by an older
      version are then flagged in Print history and never come back through Reprint last sheet. */
   draw: 3,

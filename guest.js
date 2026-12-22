@@ -1209,6 +1209,14 @@
     if (!id || id.length < 8) { id = 'dev-' + C.uuid(); try { localStorage.setItem('sona-device', id); } catch (err) {} }
     return id;
   }
+  /* the same names the staff page uses; an iPad reports itself as a Mac with a touch screen */
+  function deviceKind() {
+    var ua = navigator.userAgent || '';
+    if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'iPad';
+    if (/iPhone/.test(ua)) return 'iPhone';
+    if (/Android/.test(ua)) return 'Android';
+    return /Mac/.test(ua) ? 'Mac' : 'computer';
+  }
   function asApp() { try { return navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches; } catch (err) { return false; } }
   function loadScript(src) {
     return new Promise(function (resolve, reject) {
@@ -1244,12 +1252,16 @@
     $('print-links').hidden = true; note('print-msg', '');
   }
   async function saveSheet(blob) {
+    var job = printed;   /* a slow save must not land on the next order */
     var work = (async function () {
-      var path = state.event.id + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.pdf';
+      /* named like the staff page's sheets (-d<drawing version>-), so Print history knows it is safe to reprint */
+      var path = state.event.id + '/' + Date.now() + '-d' + ((window.SONA && window.SONA.draw) || 1) + '-' + Math.random().toString(36).slice(2, 8) + '.pdf';
       var up = await sb.storage.from('sheets').upload(path, blob, { contentType: 'application/pdf', upsert: false });
       if (up.error) return null;
       var signed = await sb.storage.from('sheets').createSignedUrl(path, 12 * 3600);
-      return signed.error || !signed.data ? null : signed.data.signedUrl;
+      if (signed.error || !signed.data) return null;
+      job.path = path;
+      return signed.data.signedUrl;
     })().catch(function () { return null; });
     return Promise.race([work, wait(25000).then(function () { return null; })]);
   }
@@ -1259,7 +1271,11 @@
     var ids = printed.rows.map(function (p) { return p.id; }), last = state.lastSent;
     var r = await sb.from('order_photos').update({ printed_at: new Date().toISOString(), claimed_at: null, claimed_by: null }).in('id', ids);
     if (r.error) { printed.marked = false; note('print-msg', 'The PDF is ready, but the order could not be marked as printed. Mark it on the staff page.', 'bad'); return; }
-    sb.from('print_log').insert({ event_id: state.event.id, sheets: printed.out.sheets || 0, magnets: printed.out.magnets || 0, device: deviceId() }).then(function () {}, function () {});
+    /* the same record the staff page keeps, so Reprint last sheet and Print history include this sheet */
+    var dev = deviceId();
+    sb.from('print_log').insert({ event_id: state.event.id, sheets: printed.out.sheets || 0, magnets: printed.out.magnets || 0, device: dev,
+      device_label: deviceKind() + ' ' + dev.slice(4, 8), path: printed.path || null,
+      names: last ? ('#' + last.no + ' ' + (last.name || '')).trim().slice(0, 200) : null }).then(function () {}, function () {});
     if (last) await sb.from('orders').update({ status: 'printed' }).eq('id', last.id).eq('status', 'new');
     note('print-msg', 'Marked as printed on the staff page. Print at 100% (Actual size) on Letter paper. On an iPhone: Share, then Print.', 'good');
   }
