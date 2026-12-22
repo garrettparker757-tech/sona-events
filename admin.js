@@ -1088,7 +1088,7 @@
       all.className = 'btn small';
       all.textContent = full ? 'Print everything, part sheet too (' + plural(waiting, 'magnet') + ')' : 'End of the event? Print ' + (waiting === 1 ? 'this 1' : 'these ' + waiting) + ' on a part sheet';
     }
-    /* simple layout: no queue but orders to get done? Print the part sheet as it is, or fill it first with + Sheet */
+    /* simple layout: no queue but orders to get done? Print the part sheet as it is, or fill it first with Add to sheet */
     one.hidden = false;
     if (simpleOn()) {
       one.hidden = !full;
@@ -1424,7 +1424,7 @@
       act.appendChild(o.ready_at ? button('btn small primary', 'Picked up', 'Moves it to the Picked up tab', function () { setOrder(o, { status: 'done' }); })
         : button('btn small primary', 'Ready', "Tells the guest's phone their magnets are ready", function () { setOrder(o, { ready_at: new Date().toISOString() }); }));
     } else if (o.status === 'printed' || !money) {
-      var add = button('btn small', '+ Sheet', 'Puts this order on the next sheet, so it prints with the others', function () { add.disabled = true; requeueOrder(o); });
+      var add = button('btn small', 'Add to sheet', 'Puts this order on the next sheet, so it prints with the others', function () { add.disabled = true; requeueOrder(o); });
       add.setAttribute('aria-label', 'Add the order for ' + o.guest_name + ' to the next sheet');
       act.appendChild(add);
       var redo = button('btn small', 'Reprint now', one ? 'Prints 1 more copy of this magnet' : 'Prints this order again', function () { printAgain(o); });
@@ -1494,7 +1494,7 @@
     /* the row shows one next step where customers pay, so printing again is in here */
     if (!waiting && money && !o.staff_made) {
       add('', 'Reprint now', '', function () { printAgain(o); });
-      add('', 'Add to the next sheet', 'Prints it again with the others', function () { requeueOrder(o); });
+      add('', 'Add to sheet', 'Prints it again with the others', function () { requeueOrder(o); });
     }
     if (!waiting && o.status === 'printed' && !isBooth() && !isHome() && !o.staff_made) {
       if (o.ready_at) add('', 'Not ready yet', '', function () { setOrder(o, { ready_at: null }); });
