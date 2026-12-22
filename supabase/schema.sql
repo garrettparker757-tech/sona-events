@@ -113,3 +113,7 @@ alter table public.print_log add column if not exists names text;
 -- 2026-12-15 print_log_device_label: print_log.device_label (e.g. 'iPad c002'), shown by Reprint last sheet,
 -- which now offers the newest sheet printed at the event on any device (checked again when tapped).
 alter table public.print_log add column if not exists device_label text;
+
+-- 2026-12-21 events_home_orders: events.home, an event only staff add orders to (no QR code, payment or reminders
+-- on the staff page).
+alter table public.events add column if not exists home boolean not null default false;

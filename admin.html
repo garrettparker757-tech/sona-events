@@ -107,10 +107,10 @@
   <div class="grid2" id="view-event" hidden>
     <section class="card sign">
       <div class="row between">
-        <h2>Guest QR code</h2>
-        <span class="chip" id="status-chip"></span>
+        <h2 id="sign-title">Guest QR code</h2>
+        <span class="chip guestonly" id="status-chip"></span>
       </div>
-      <div class="seg" role="group" aria-label="Event status">
+      <div class="seg guestonly" role="group" aria-label="Event status">
         <button type="button" data-status="draft" aria-pressed="false">Draft</button>
         <button type="button" data-status="live" aria-pressed="false">Live</button>
         <button type="button" data-status="closed" aria-pressed="false">Closed</button>
@@ -119,11 +119,11 @@
         <p id="not-live-text"></p>
         <button class="btn primary" type="button" id="go-live">Go live now</button>
       </div>
-      <p class="note" id="status-note" role="status"></p>
-      <div class="qr" id="qr"></div>
-      <p class="sign-name" id="sign-name"></p>
-      <p class="link" id="guest-link"></p>
-      <div class="row">
+      <p class="note guestonly" id="status-note" role="status"></p>
+      <div class="qr guestonly" id="qr"></div>
+      <p class="sign-name guestonly" id="sign-name"></p>
+      <p class="link guestonly" id="guest-link"></p>
+      <div class="row guestonly">
         <button class="btn small" type="button" id="copy-link">Copy link</button>
         <a class="btn small" id="open-link" target="_blank" rel="noopener">Open guest page</a>
         <a class="btn small primary signpdf" id="sign-qr" target="_blank" rel="noopener">QR sign PDF to print</a>
@@ -131,7 +131,7 @@
         <a class="btn small market-only signpdf" id="sign-how" target="_blank" rel="noopener" href="/sign.html?sign=how">"How it works" sign PDF</a>
         <a class="btn small market-only signpdf" target="_blank" rel="noopener" href="/sign.html?sign=prices">Price sign PDF</a>
       </div>
-      <p class="note">Customer's phone not cooperating? Use Open guest page and place the order for them on this device.</p>
+      <p class="note guestonly">Customer's phone not cooperating? Use Open guest page and place the order for them on this device.</p>
 
       <details class="fold">
         <summary>Event settings</summary>
@@ -142,6 +142,7 @@
           <p class="note">Nothing stops at this number. The staff page shows how many are claimed and how far over you are.</p>
           <label for="set-welcome">Welcome line (optional)<input id="set-welcome" type="text" maxlength="300"></label>
           <label class="check" for="set-contact"><input id="set-contact" type="checkbox">Ask guests for a phone or email</label>
+          <label class="check" for="set-home"><input id="set-home" type="checkbox">Home orders: only staff add orders here (no QR code, no payment, no reminders)</label>
           <label class="check" for="set-ovlock"><input id="set-ovlock" type="checkbox">Lock the overlay: guests can't move, resize or remove it, so every magnet gets it exactly as you placed it</label>
           <label class="check" for="set-booth"><input id="set-booth" type="checkbox">Photo booth: each guest adds one photo (taken with their phone's camera or chosen from it), sees it as the magnet, and you print full sheets</label>
           <p class="note" id="set-booth-note" hidden></p>
@@ -155,6 +156,7 @@
           <button class="btn small" type="submit" id="settings-btn">Save settings</button>
           <p class="note" id="settings-msg" role="status"></p>
         </form>
+        <div class="stack sharehome" id="share-home"></div>
       </details>
 
       <details class="fold" id="overlay-fold">
@@ -218,6 +220,13 @@
     </section>
 
     <div class="stack">
+      <!-- simple layout: what staff reach for first, above everything else -->
+      <div class="toptools" id="top-tools" hidden>
+        <div class="row">
+          <a class="btn primary" id="add-order">+ Add photos</a>
+          <button class="btn" type="button" id="show-qr">Show QR code</button>
+        </div>
+      </div>
       <section class="card" id="print-card">
         <div class="row between">
           <h2>Print</h2>
@@ -226,8 +235,8 @@
             <li><b id="st-printed">0</b>printed</li>
             <li><b id="st-orders">0</b>orders</li>
             <li><b id="st-done">0</b>picked up</li>
-            <li><b id="st-unpaid">0</b>not paid</li>
-            <li><b id="st-collected">$0</b>collected</li>
+            <li class="moneystat"><b id="st-unpaid">0</b>not paid</li>
+            <li class="moneystat"><b id="st-collected">$0</b>collected</li>
           </ul>
         </div>
         <div class="planbar" id="plan" hidden>
@@ -306,7 +315,6 @@
         <div class="row between">
           <h2>Orders</h2>
           <div class="row" id="orders-tools">
-            <a class="btn small primary" id="add-order" hidden>+ Add an order</a>
             <button class="btn small" type="button" id="sound-toggle" aria-pressed="false">Sound for new orders: off</button>
             <button class="btn small" type="button" id="awake-toggle" aria-pressed="true" hidden>Keep screen on: on</button>
             <p class="note" id="queue-msg" role="status"></p>

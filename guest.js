@@ -1409,7 +1409,7 @@
     $('guest-name').placeholder = 'For example: Sona samples or Taylor (texted photos)';
     $('guest-name').setAttribute('autocomplete', 'off');
     $('help-line').textContent = '';
-    var back = el('a', 'btn small', 'Back to the staff page'); back.href = '/admin';
+    var back = el('a', 'btn small', 'Back to the staff page'); back.href = '/admin?event=' + encodeURIComponent(ev.slug);
     $('again').parentNode.insertBefore(back, $('again').nextSibling);
     $('again').textContent = 'Make another order';
     if (ev.overlay_path) {

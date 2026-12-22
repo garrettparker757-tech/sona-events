@@ -125,6 +125,10 @@
       return;
     }
     await loadEvents();
+    /* back from Add photos: straight into the event it was for */
+    var want = new URLSearchParams(location.search).get('event'), hit = want && (state.events || []).filter(function (ev) { return ev.slug === want; })[0];
+    if (want) { try { history.replaceState(null, '', location.pathname); } catch (err) {} }
+    if (hit) { openEvent(hit); return; }
     show('view-events');
   }
   $('login-form').addEventListener('submit', async function (e) {
@@ -323,6 +327,7 @@
     $('set-welcome').value = ev.welcome || ''; $('set-contact').checked = !!ev.ask_contact;
     $('set-free').checked = !!ev.free;
     $('set-booth').checked = !!ev.booth; boothNote();
+    $('set-home').checked = isHome(ev);
     $('set-ovlock').checked = ev.overlay_locked !== false;
     $('set-prices').checked = ev.show_prices !== false;
     $('set-online').checked = !!ev.pay_online;
@@ -336,28 +341,45 @@
   }
   /* Photo booth events: everyone snaps one photo in the app, so staff deal with many one-magnet orders at once. */
   function isBooth() { return !!(state.event && state.event.booth); }
-  /* Photo booth events get the simple staff layout: print first, two tabs (To print, Printed), one button per order.
+  /* Home orders: only staff add orders, so there is no QR code, no payment and nobody waiting at a table. */
+  function isHome(ev) { ev = ev || state.event; return !!(ev && ev.home); }
+  /* Ready, Picked up and the money counts only earn their place where customers pay. */
+  function takesMoney() { return !!state.event && priced() && !state.event.free && !isHome(); }
+  /* Every event gets the simple staff layout: add and print first, two tabs (To print, Printed), one button per order.
      Each device can switch back to the old layout with the button under the orders. */
   function simpleOn() {
     var old = false;
     try { old = localStorage.getItem('sona-staff-layout') === 'old'; } catch (err) {}
-    return isBooth() && !old;
+    return !!state.event && !old;
+  }
+  /* "This event is still a draft" with its Go live button: at the very top in the simple layout, where it cannot be
+     missed on a phone, and in the QR card in the old one. Home orders never go live. */
+  function placeNotLive() {
+    var ev = state.event, box = $('not-live'), simple = simpleOn(), top = $('top-tools');
+    if (!ev) return;
+    box.hidden = ev.status === 'live' || (simple && isHome());
+    if (simple && box.parentNode !== top) top.insertBefore(box, top.firstChild);
+    if (!simple && box.parentNode === top) $('status-note').parentNode.insertBefore(box, $('status-note'));
   }
   function applyLayout() {
-    var simple = simpleOn(), foot = $('simple-foot');
-    $('view-event').classList.toggle('simple', simple);
-    foot.hidden = !isBooth();
+    var simple = simpleOn(), foot = $('simple-foot'), home = isHome(), cls = $('view-event').classList;
+    cls.toggle('simple', simple); cls.toggle('home', simple && home); cls.toggle('money', simple && takesMoney());
+    foot.hidden = false; $('top-tools').hidden = !simple;
     $('layout-toggle').textContent = simple ? 'Use the old layout' : 'Use the simple layout';
-    $('go-setup').hidden = !simple; $('add-order').hidden = !simple;
+    $('go-setup').hidden = !simple; $('go-setup').textContent = home ? 'Setup' : 'Setup and signs';
+    $('show-qr').hidden = home;
+    $('sign-title').textContent = simple && home ? 'Setup' : 'Guest QR code';
+    $('sound-toggle').hidden = simple && home;   /* staff add these orders themselves: nothing to ring for */
+    placeNotLive(); placePrintWith();
     /* the sound and screen switches are set once, so in the simple layout they sit under the orders */
-    var home = simple ? foot : $('orders-tools'), before = simple ? foot.firstChild : $('queue-msg');
-    [$('sound-toggle'), $('awake-toggle')].forEach(function (b) { if (b.parentNode !== home) home.insertBefore(b, before); });
+    var place = simple ? foot : $('orders-tools'), before = simple ? foot.firstChild : $('queue-msg');
+    [$('sound-toggle'), $('awake-toggle')].forEach(function (b) { if (b.parentNode !== place) place.insertBefore(b, before); });
     /* one claimed count, not two: in the simple layout Reset sits under the big count above the orders */
     var tools = $('plan-tools'), line = $('claimed-line');
     if (simple && tools.previousElementSibling !== line) line.parentNode.insertBefore(tools, line.nextSibling);
     if (!simple && tools.parentNode !== $('plan')) $('plan').appendChild(tools);
     renderSound();
-    if (simple && state.filter === 'all') { state.filter = 'todo'; renderFilter(); }
+    if (simple && state.filter === 'all' && !takesMoney()) { state.filter = 'todo'; renderFilter(); }
   }
   function boothNote() {
     var on = $('set-booth').checked, max = parseInt($('set-max').value, 10);
@@ -385,7 +407,7 @@
     $('status-chip').textContent = cap(ev.status); $('status-chip').className = 'chip ' + ev.status;
     Array.prototype.forEach.call(document.querySelectorAll('.seg button[data-status]'), function (b) { b.setAttribute('aria-pressed', String(b.dataset.status === ev.status)); });
     var live = ev.status === 'live';
-    $('not-live').hidden = live;
+    placeNotLive();
     $('not-live-text').textContent = ev.status === 'draft'
       ? 'This event is still a draft. Guests who scan the code cannot order yet.'
       : 'This event is closed. Guests who scan the code see that orders are closed.';
@@ -463,12 +485,12 @@
     var planned = parseInt($('set-planned').value, 10);
     planned = planned >= 1 ? Math.min(planned, 100000) : null;
     var perPhone = Math.max(1, Math.min(10, parseInt($('set-perphone').value, 10) || 1));
-    var res = await sb.from('events').update({ name: name, max_magnets: max, planned: planned, per_phone: perPhone, welcome: $('set-welcome').value.trim(), ask_contact: $('set-contact').checked, free: free, booth: $('set-booth').checked, overlay_locked: $('set-ovlock').checked,
+    var res = await sb.from('events').update({ name: name, max_magnets: max, planned: planned, per_phone: perPhone, welcome: $('set-welcome').value.trim(), ask_contact: $('set-contact').checked, free: free, booth: $('set-booth').checked, home: $('set-home').checked, overlay_locked: $('set-ovlock').checked,
       show_prices: free ? false : $('set-prices').checked, pay_online: free ? false : $('set-online').checked, tips: $('set-tips').checked }).eq('id', ev.id).select().single();
     btn.disabled = false;
     if (lostSession(res.error)) return;
     if (res.error) { note('settings-msg', 'The settings did not save. Try again.', 'bad'); return; }
-    state.event = res.data; renderEventInfo(); renderOrders();
+    state.event = res.data; renderEventInfo(); renderStatus(); renderOrders();
     note('settings-msg', 'Saved. The guest link and QR code stay the same.', 'good');
   });
 
@@ -605,6 +627,7 @@
     var now = Date.now(), seen = {}, out = [];
     if (!state.event) return out;
     waitingRows().forEach(function (r) {
+      if (isHome(r.ev)) return;   /* nobody is standing at a table for a home order */
       var o = r.order; if (seen[o.id]) return; seen[o.id] = true;
       var start = waitStart(o);
       if (start && now - start >= REMIND_AFTER) out.push({ order: o, ev: r.ev, mins: Math.floor((now - start) / 60000) });
@@ -621,7 +644,7 @@
   }
   /* Photo booth: when a sheet fills up, the Print card lights up and the alert sounds once. Nothing floats
      over the page or repeats: it stays highlighted, right where the Print button is, until it is printed. */
-  function boothSheetReady() {
+  function boothSheetReady(quiet) {
     var rows = waitingRows(), per = layout().per, full = Math.floor(tally(fullSheetRows(rows, per)) / per), n = tally(rows);
     var box = $('sheet-ready'), card = $('print-card');
     box.hidden = !full; card.classList.toggle('readytoprint', !!full);
@@ -634,14 +657,15 @@
       if (simpleOn()) $('sheet-ready-sub').textContent = extra > 0 ? 'The next sheet has ' + extra + ' of ' + per + ' so far. Print it too, or let it fill up.' : 'Nothing else is waiting.';
     }
     /* one alert each time another sheet fills up */
-    if (full > (state.sheetsRung || 0)) sheetAlarm();
+    if (!quiet && full > (state.sheetsRung || 0)) sheetAlarm();
     state.sheetsRung = full;
   }
   function checkLate() {
     var bar = $('late-bar');
-    if (isBooth()) {
+    var bench = isHome() && simpleOn();
+    if (isBooth() || bench) {
       bar.hidden = true; bar.classList.remove('float', 'full'); state.lastRemind = 0;
-      boothSheetReady();
+      boothSheetReady(bench);   /* home orders: the green box, without the bell */
       return;
     } else {
       $('sheet-ready').hidden = true; $('print-card').classList.remove('readytoprint');
@@ -657,8 +681,8 @@
     /* a full sheet at a booth rings again every 45 seconds until it is printed */
     if (Date.now() - state.lastRemind >= (isBooth() ? 45000 : REMIND_EVERY)) {
       state.lastRemind = Date.now();
-      /* float the reminder over the page so it is seen wherever staff are */
-      bar.classList.add('float');
+      /* old layout: float the reminder over the page. Simple layout: it stays above the orders, covering nothing */
+      bar.classList.toggle('float', !simpleOn());
       if (isBooth()) sheetAlarm();
       else if (state.sound) {
         buzz([250, 120, 250, 120, 250]);
@@ -713,6 +737,7 @@
      or an order that has just been paid. A new order still waiting for payment shows quietly. */
   function announce(newOrders, paidOrders) {
     paidOrders = paidOrders || [];
+    if (isHome() && simpleOn()) return;   /* staff just added it themselves */
     var items = newOrders.map(function (o) {
       return { o: o, ready: !awaitingPay(o), text: awaitingPay(o) ? 'New order #' + o.order_no + ' for ' + o.guest_name + ', not paid yet' : 'New order: #' + o.order_no + ' for ' + o.guest_name };
     }).concat(paidOrders.map(function (o) {
@@ -728,6 +753,8 @@
     if (items.some(function (x) { return x.ready; }) && !isBooth()) beep();
   }
   $('new-ok').addEventListener('click', function () { clearNew(); state.fresh = {}; renderOrders(); });
+  /* the simple layout has no "Got it" bar: the count in the tab title clears at the next tap on the page */
+  document.addEventListener('click', function () { if (state.unseen && state.event && simpleOn()) clearNew(); });
 
   /* ---------- queue ---------- */
   function byCreated(a, b) { return a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0; }
@@ -845,10 +872,17 @@
     }
     var p = state.partner, n = 0;
     if (p) p.orders.forEach(function (o) { if (o.status !== 'done' && !awaitingPay(o)) o.order_photos.forEach(function (ph) { if (!ph.printed_at) n += ph.qty; }); });
-    $('print-with-note').hidden = !keep;
+    $('print-with-note').hidden = !keep || (simpleOn() && (!p || !n));
     $('print-with-note').textContent = !keep ? '' : !p ? 'Loading the other event.'
       : 'Sheets here also take ' + plural(n, 'waiting magnet') + ' from "' + p.event.name + '". On the sheet their labels start with "' + shortName(p.event) + '".' +
         (p.event.overlay_path && !p.overlay ? ' Its overlay has not loaded yet, so they wait until it does.' : '');
+  }
+  /* simple layout: the choice sits in Event settings, and the Print card only says so when another event's
+     magnets are really on the way onto these sheets */
+  function placePrintWith() {
+    var pick = $('print-with').parentNode, say = $('print-with-note'), simple = simpleOn(), home = simple ? $('share-home') : $('print-card');
+    if (pick.parentNode === home) return;
+    if (simple) home.appendChild(pick); else home.insertBefore(pick, say);
   }
   $('print-with').addEventListener('change', async function () {
     var ev = state.event; if (!ev) return;
@@ -1059,12 +1093,18 @@
     if (simpleOn()) {
       one.hidden = !full;
       var spots = missing + (missing === 1 ? ' spot' : ' spots') + ' empty';
+      var pages = Math.ceil(waiting / per);
       if (rest) {
-        all.className = 'btn' + (full ? ' small' : '');
-        all.textContent = full ? 'Print everything: ' + waiting + ' on ' + plural(sheets + 1, 'sheet') + ' (' + spots + ')' : 'Print ' + (waiting === 1 ? 'this 1' : 'these ' + waiting) + ' now (' + spots + ')';
+        /* a booth waits for full sheets; anywhere else, printing what is here is the next step */
+        all.className = 'btn' + (full ? ' small' : isBooth() ? '' : ' primary');
+        all.textContent = full ? 'Print all ' + waiting + ' on ' + plural(pages, 'sheet') + ' (' + spots + ')'
+          : pages > 1 ? 'Print all ' + waiting + ' on ' + plural(pages, 'sheet') + ' (' + spots + ')'
+          : 'Print ' + (waiting === 1 ? 'this 1' : 'these ' + waiting) + ' now (' + spots + ')';
       }
       if (full) one.textContent = sheets === 1 ? 'Print the full sheet (' + full + ')' : 'Print the ' + sheets + ' full sheets (' + full + ')';
-      if (waiting && !full) $('sheet-text').textContent = waiting + ' of ' + per + ' on this sheet. Print it now, or fill the ' + (missing === 1 ? 'empty spot' : missing + ' empty spots') + ' first.';
+      $('print-card').classList.toggle('noheld', !$('sheet-held').textContent);
+      if (waiting && !full && pages > 1) $('sheet-text').textContent = plural(waiting, 'magnet') + ' waiting on ' + plural(pages, 'sheet') + '.';
+      else if (waiting && !full) $('sheet-text').textContent = waiting + ' of ' + per + ' on this sheet. Print it now, or fill the ' + (missing === 1 ? 'empty spot' : missing + ' empty spots') + ' first.';
     }
   }
   function layout() { return Sheet.geometry(T); }
@@ -1079,13 +1119,19 @@
     try { if (simple) localStorage.setItem('sona-staff-layout', 'old'); else localStorage.removeItem('sona-staff-layout'); } catch (err) {}
     state.open = {};
     if (state.filter !== 'todo') { state.filter = 'todo'; renderFilter(); }
-    applyLayout(); renderOrders();
+    if (!simple) $('late-bar').classList.remove('float');
+    applyLayout(); renderPrintWith(); renderOrders();
     tell(simple ? 'Old layout is back on this device.' : 'Simple layout is on.');
   });
   $('go-setup').addEventListener('click', function () {
     var card = document.querySelector('#view-event .card.sign');
     if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
+  $('show-qr').addEventListener('click', function () {
+    if ($('qr').scrollIntoView) $('qr').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+  /* simple layout: a printed order leaves To print by itself; Picked up is a tab only where customers pay */
+  function tabOf(o) { return o.status === 'new' ? 'todo' : o.status === 'done' && takesMoney() ? 'all' : 'done'; }
   $('order-search').addEventListener('input', function () { state.query = this.value.trim().toLowerCase(); renderOrders(); });
 
   function renderOrders() {
@@ -1106,14 +1152,15 @@
     $('st-unpaid').textContent = unpaid;
     $('st-collected').textContent = C.money(collected);
     var simple = simpleOn(), toPrint = state.orders.filter(function (o) { return o.status === 'new'; }).length;
-    var labels = simple ? { todo: 'To print (' + toPrint + ')', done: 'Printed (' + (state.orders.length - toPrint) + ')', all: 'All' }
+    var gone = simple && takesMoney() ? doneCount : 0;
+    var labels = simple ? { todo: 'To print (' + toPrint + ')', done: 'Printed (' + (state.orders.length - toPrint - gone) + ')', all: 'Picked up (' + gone + ')' }
       : { todo: 'To do (' + (state.orders.length - doneCount) + ')', done: 'Picked up (' + doneCount + ')', all: 'All (' + state.orders.length + ')' };
     Array.prototype.forEach.call(document.querySelectorAll('.seg button[data-filter]'), function (b) { b.textContent = labels[b.dataset.filter]; });
 
     var q = state.query.replace(/^#/, '');
     var shown = state.orders.filter(function (o) {
       if (q) return String(o.order_no) === q || o.guest_name.toLowerCase().indexOf(q) >= 0 || (o.contact || '').toLowerCase().indexOf(q) >= 0;
-      if (simple) return (state.filter === 'done') === (o.status !== 'new');
+      if (simple) return tabOf(o) === state.filter;
       return state.filter === 'all' || (state.filter === 'done') === (o.status === 'done');
     }).sort(function (a, b) {
       /* simple layout: oldest first while waiting, and the one printed last on top once printed */
@@ -1124,8 +1171,8 @@
     var ul = $('orders'); ul.replaceChildren();
     $('orders-empty').textContent = shown.length ? '' :
       q ? 'No order matches "' + state.query + '".' :
-      !state.orders.length ? 'No orders yet. They appear here within a few seconds of a guest sending one.' :
-      simple ? (state.filter === 'todo' ? 'Nothing is waiting to print.' : 'Nothing has been printed yet.') :
+      !state.orders.length ? (simple && isHome() ? 'No orders yet. Tap Add photos to start one.' : 'No orders yet. They appear here within a few seconds of a guest sending one.') :
+      simple ? (state.filter === 'todo' ? 'Nothing is waiting to print.' : state.filter === 'all' ? 'Nothing has been picked up yet.' : 'Nothing here right now.') :
       state.filter === 'todo' ? 'Nothing left to do. Every order has been picked up.' : 'No orders have been picked up yet.';
     /* photo booth: one tap tells every guest whose magnet is printed that it is ready */
     var toTell = isBooth() ? state.orders.filter(function (o) { return o.status === 'printed' && !o.ready_at; }) : [];
@@ -1134,7 +1181,7 @@
     $('ready-all').textContent = toTell.length === 1 ? 'Tell 1 guest' : 'Tell all ' + toTell.length + ' guests';
     shown.forEach(function (o) {
       /* photo booth: dozens of one-magnet orders, so each is one slim row until More is tapped */
-      if (simple && !awaitingPay(o)) { ul.appendChild(simpleRow(o)); return; }
+      if (simple) { ul.appendChild(simpleRow(o)); return; }
       if (isBooth() && !state.open[o.id] && !awaitingPay(o)) { ul.appendChild(slimRow(o)); return; }
       var li = el('li', 'order' + (o.status === 'new' ? ' waiting' : '') + (state.fresh[o.id] ? ' fresh' : ''));
       var head = el('div', 'row between');
@@ -1165,37 +1212,7 @@
       if (o.note) li.appendChild(el('p', 'guest-note', 'Note: ' + o.note));
       var thumbs = el('div', 'thumbs'), canCopy = o.status === 'new';
       o.order_photos.forEach(function (p) {
-        /* each photo is a tile: the photo (tap to fix it), and under it how many copies print */
-        var tile = el('div', 'ptile');
-        var t = el('button', 'thumb' + (p.printed_at ? ' printed' : '')); t.type = 'button';
-        t.title = 'Fix how this photo is framed';
-        t.setAttribute('aria-label', 'Fix photo for order ' + o.order_no);
-        var cv = document.createElement('canvas'); cv.width = cv.height = 132;
-        photoThumb(p.path).then(function (pic) { drawFramed(cv, pic, framing(p), true); }).catch(function () { t.title = 'Photo could not load'; });
-        t.appendChild(cv);
-        /* the guest took the overlay off this one: say so, so nobody thinks it is missing by mistake */
-        if (p.ov_off && state.event && state.event.overlay_path) { t.appendChild(el('span', 'nooverlay', 'No overlay')); t.title = 'The guest removed the overlay from this photo. Tap to fix the framing.'; }
-        t.addEventListener('click', function () { openFix(o, p); });
-        tile.appendChild(t);
-        /* extra copies, say a group that wants the same photo for everyone: set before it prints,
-           and the copies fill sheets with everything else */
-        if (canCopy && !p.printed_at && !heldElsewhere(p)) {
-          var box = el('div', 'qty mini'), less = el('button', null, '\u2212'), out = el('output', null, String(p.qty)), more = el('button', null, '+');
-          less.type = more.type = 'button';
-          less.setAttribute('aria-label', 'One fewer copy of this photo, order ' + o.order_no); more.setAttribute('aria-label', 'One more copy of this photo, order ' + o.order_no);
-          less.disabled = p.qty <= 1; more.disabled = p.qty >= 100;
-          less.addEventListener('click', function () { setCopies(p, p.qty - 1); });
-          more.addEventListener('click', function () { setCopies(p, p.qty + 1); });
-          box.appendChild(less); box.appendChild(out); box.appendChild(more);
-          tile.appendChild(box);
-        } else tile.appendChild(el('span', 'tileqty', p.printed_at ? 'Printed' + (p.qty > 1 ? ' x' + p.qty : '') : 'x' + p.qty));
-        if (o.order_photos.length > 1 && !heldElsewhere(p)) {
-          var del = el('button', 'tiledel', 'Delete'); del.type = 'button';
-          del.setAttribute('aria-label', 'Delete this photo from order ' + o.order_no);
-          del.addEventListener('click', function () { deletePhoto(o, p); });
-          tile.appendChild(del);
-        }
-        thumbs.appendChild(tile);
+        thumbs.appendChild(photoTile(o, p, canCopy));
       });
       li.appendChild(thumbs);
       var many = o.order_photos.length > 1;
@@ -1211,10 +1228,7 @@
         actions.appendChild(take);
         var anyway = el('button', 'btn small', 'Print without payment'); anyway.type = 'button';
         anyway.title = 'For when a payment did not go through: it goes into the print queue, still marked Not paid';
-        anyway.addEventListener('click', function () {
-          if (!window.confirm('Print order #' + o.order_no + ' for ' + o.guest_name + ' before it is paid? It goes into the print queue and stays marked Not paid.')) return;
-          setOrder(o, { pay_status: 'table' });
-        });
+        anyway.addEventListener('click', function () { printUnpaid(o); });
         actions.appendChild(anyway);
         var drop = el('button', 'btn small', 'Remove, never paid'); drop.type = 'button';
         drop.addEventListener('click', function () { removeUnpaid(o); });
@@ -1316,20 +1330,99 @@
   }
   function lastPrinted(o) { return o.order_photos.reduce(function (t, p) { return Math.max(t, p.printed_at ? when(p.printed_at) : 0); }, 0); }
   function toPrintCard() { var card = $('print-card'); if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-  /* Simple layout: photo, name, and the one thing to do next. Tap the photo or the name for everything else. */
+  function photoTile(o, p, canCopy) {
+    /* each photo is a tile: the photo (tap to fix it), and under it how many copies print */
+    var tile = el('div', 'ptile');
+    var t = el('button', 'thumb' + (p.printed_at ? ' printed' : '')); t.type = 'button';
+    t.title = 'Fix how this photo is framed';
+    t.setAttribute('aria-label', 'Fix photo for order ' + o.order_no);
+    var cv = document.createElement('canvas'); cv.width = cv.height = 132;
+    photoThumb(p.path).then(function (pic) { drawFramed(cv, pic, framing(p), true); }).catch(function () { t.title = 'Photo could not load'; });
+    t.appendChild(cv);
+    /* the guest took the overlay off this one: say so, so nobody thinks it is missing by mistake */
+    if (p.ov_off && state.event && state.event.overlay_path) { t.appendChild(el('span', 'nooverlay', 'No overlay')); t.title = 'The guest removed the overlay from this photo. Tap to fix the framing.'; }
+    t.addEventListener('click', function () { openFix(o, p); });
+    tile.appendChild(t);
+    /* extra copies, say a group that wants the same photo for everyone: set before it prints,
+       and the copies fill sheets with everything else */
+    if (canCopy && !p.printed_at && !heldElsewhere(p)) {
+      var box = el('div', 'qty mini'), less = el('button', null, '\u2212'), out = el('output', null, String(p.qty)), more = el('button', null, '+');
+      less.type = more.type = 'button';
+      less.setAttribute('aria-label', 'One fewer copy of this photo, order ' + o.order_no); more.setAttribute('aria-label', 'One more copy of this photo, order ' + o.order_no);
+      less.disabled = p.qty <= 1; more.disabled = p.qty >= 100;
+      less.addEventListener('click', function () { setCopies(p, p.qty - 1); });
+      more.addEventListener('click', function () { setCopies(p, p.qty + 1); });
+      box.appendChild(less); box.appendChild(out); box.appendChild(more);
+      tile.appendChild(box);
+    } else tile.appendChild(el('span', 'tileqty', p.printed_at ? 'Printed' + (p.qty > 1 ? ' x' + p.qty : '') : 'x' + p.qty));
+    if (o.order_photos.length > 1 && !heldElsewhere(p)) {
+      var del = el('button', 'tiledel', 'Delete'); del.type = 'button';
+      del.setAttribute('aria-label', 'Delete this photo from order ' + o.order_no);
+      del.addEventListener('click', function () { deletePhoto(o, p); });
+      tile.appendChild(del);
+    }
+    return tile;
+  }
+  /* "3:05 PM" today, "Dec 17" on any other day */
+  function clock(t) {
+    var d = new Date(t), today = d.toDateString() === new Date().toDateString();
+    return d.toLocaleString([], today ? { hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric' });
+  }
+  function button(cls, text, title, tap) {
+    var b = el('button', cls, text); b.type = 'button';
+    if (title) b.title = title;
+    b.addEventListener('click', tap);
+    return b;
+  }
+  function costOf(o) { return o.paid_at && o.paid_amount != null ? Number(o.paid_amount) : C.priceFor(magnetsIn(o)); }
+  function owes(o) { return takesMoney() && !o.staff_made && !o.paid_at; }
+  function payButton(o, cls) {
+    var cost = costOf(o);
+    return button(cls, 'Mark paid' + (cost != null ? ' ' + C.money(cost) : ''), '', function () { setOrder(o, { paid_at: new Date().toISOString(), paid_amount: cost }); });
+  }
+  function printAgain(o) {
+    /* a magnet that came out wrong needs one more copy, not the whole group again */
+    if (o.status !== 'new' && o.order_photos.length === 1) makeSheets('photo', o, o.order_photos[0]); else makeSheets('order', o);
+    toPrintCard();
+  }
+  /* Simple layout: photo, name, and the one thing to do next. An order with one photo opens straight into the photo;
+     anything with more to it (several photos, a payment, a guest to tell) opens in place, right under its name. */
   function simpleRow(o) {
-    var waiting = o.status === 'new', count = magnetsIn(o), first = o.order_photos[0], one = o.order_photos.length === 1;
-    var partly = waiting && o.order_photos.some(function (p) { return p.printed_at; });
+    var waiting = o.status === 'new', held = awaitingPay(o), count = magnetsIn(o), first = o.order_photos[0], one = o.order_photos.length === 1;
+    var money = takesMoney(), partly = waiting && o.order_photos.some(function (p) { return p.printed_at; });
     var busy = waiting && o.order_photos.some(heldElsewhere);
-    var li = el('li', 'order slim simple' + (waiting ? ' waiting' : ' two'));
-    function open() { if (first) openFix(o, first); }
-    var t = el('button', 'thumb' + (waiting ? '' : ' printed')); t.type = 'button';
-    t.title = 'Open this order'; t.setAttribute('aria-label', 'Open the order for ' + o.guest_name);
+    var folds = !one || money || held || !(isBooth() || isHome()), opened = folds && !!state.open[o.id];
+    function open() {
+      if (!folds) { if (first) openFix(o, first); return; }
+      if (opened) delete state.open[o.id]; else state.open[o.id] = true;
+      renderOrders();
+    }
+    var act = el('div', 'slimact');
+    if (held || (owes(o) && !waiting)) act.appendChild(payButton(o, 'btn small primary'));
+    else if (waiting) {
+      if (owes(o)) act.appendChild(payButton(o, 'btn small'));
+      var go = button('btn small', 'Print now', 'Prints this order by itself, without waiting for a full sheet', function () { printAgain(o); });
+      go.disabled = busy; go.setAttribute('aria-label', 'Print the order for ' + o.guest_name);
+      act.appendChild(go);
+    } else if (money && !o.staff_made && o.status === 'printed') {
+      /* customers are waiting on their phones: tell them, then hand it over */
+      act.appendChild(o.ready_at ? button('btn small primary', 'Picked up', 'Moves it to the Picked up tab', function () { setOrder(o, { status: 'done' }); })
+        : button('btn small primary', 'Ready', "Tells the guest's phone their magnets are ready", function () { setOrder(o, { ready_at: new Date().toISOString() }); }));
+    } else if (o.status === 'printed' || !money) {
+      var add = button('btn small', '+ Sheet', 'Puts this order on the next sheet, so it prints with the others', function () { add.disabled = true; requeueOrder(o); });
+      add.setAttribute('aria-label', 'Add the order for ' + o.guest_name + ' to the next sheet');
+      act.appendChild(add);
+      var redo = button('btn small', 'Reprint now', one ? 'Prints 1 more copy of this magnet' : 'Prints this order again', function () { printAgain(o); });
+      redo.setAttribute('aria-label', 'Reprint the order for ' + o.guest_name);
+      act.appendChild(redo);
+    }
+    var li = el('li', 'order slim simple' + (waiting ? ' waiting' : '') + (act.children.length > 1 ? ' two' : '') + (money && !o.staff_made ? ' paying' : '') + (opened ? ' opened' : ''));
+    var t = button('thumb' + (waiting ? '' : ' printed'), null, 'Open this order', open);
+    t.setAttribute('aria-label', 'Open the order for ' + o.guest_name);
     var cv = document.createElement('canvas'); cv.width = cv.height = 132;
     if (first) photoThumb(first.path).then(function (pic) { drawFramed(cv, pic, framing(first), true); }).catch(function () { t.title = 'Photo could not load'; });
     t.appendChild(cv);
     if (count > 1) t.appendChild(el('span', null, 'x' + count));
-    t.addEventListener('click', open);
     li.appendChild(t);
     var mid = el('div', 'slimwho');
     mid.addEventListener('click', open);
@@ -1337,36 +1430,70 @@
     who.appendChild(el('strong', null, o.guest_name));
     who.appendChild(el('span', 'no', '#' + o.order_no));
     mid.appendChild(who);
-    var size = one && count > 1 ? count + ' copies' : plural(count, 'magnet'), at = lastPrinted(o);
+    var size = one && count > 1 ? count + ' copies' : plural(count, 'magnet') + (o.order_photos.length > 1 && o.order_photos.length !== count ? ', ' + plural(o.order_photos.length, 'photo') : ''), at = lastPrinted(o);
     var line = el('div', 'row');
-    line.appendChild(el('span', 'note', waiting ? size + (partly ? ', partly printed' : '')
-      : 'Printed' + (at ? ' ' + new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '') + (count > 1 ? ', ' + size : '')));
+    line.appendChild(el('span', 'note', waiting ? size + (partly ? ', partly printed' : '') + (isBooth() || isHome() ? '' : ', ' + clock(when(o.created_at)))
+      : 'Printed' + (at ? ' ' + clock(at) : '') + (count > 1 ? ', ' + size : '')));
     if (busy) line.appendChild(el('span', 'chip held', 'On another device'));
-    if (priced() && !o.staff_made && !o.paid_at) line.appendChild(el('span', 'chip unpaid', 'Not paid'));
+    if (money && !o.staff_made) {
+      var cost = costOf(o), sum = cost != null ? C.money(cost) + ' ' : '';
+      line.appendChild(o.paid_at ? el('span', 'chip ' + (o.square_payment_id ? 'paid online' : 'paid'), sum + (o.square_payment_id ? 'paid online' : 'paid'))
+        : el('span', 'chip ' + (held ? 'held' : 'unpaid'), held ? 'Waiting for payment' : 'Not paid'));
+    } else if (priced() && !isHome() && !o.staff_made && !o.paid_at) line.appendChild(el('span', 'chip unpaid', 'Not paid'));
+    if (o.ready_at && o.status === 'printed' && !isBooth()) line.appendChild(el('span', 'chip ready', 'Ready, guest told'));
     if (o.note) line.appendChild(el('span', 'chip online', 'Note'));
     if (state.over && state.over[o.id]) line.appendChild(el('span', 'chip held', 'Over plan'));
+    if (folds) {
+      var more = button('rowmore', opened ? 'Close' : o.order_photos.length > 1 ? 'Photos' : 'More', '', function (e) { e.stopPropagation(); open(); });
+      more.setAttribute('aria-expanded', String(opened)); more.setAttribute('aria-label', (opened ? 'Close' : 'Open') + ' the order for ' + o.guest_name);
+      line.appendChild(more);
+    }
     mid.appendChild(line);
     li.appendChild(mid);
-    var act = el('div', 'slimact'), go = el('button', 'btn small', waiting ? 'Print now' : 'Reprint'); go.type = 'button';
-    go.disabled = busy;
-    go.title = waiting ? 'Prints this order by itself, without waiting for a full sheet' : one ? 'Prints 1 more copy of this magnet' : 'Prints this order again';
-    go.setAttribute('aria-label', (waiting ? 'Print the order for ' : 'Reprint the order for ') + o.guest_name);
-    go.addEventListener('click', function () {
-      /* a magnet that came out wrong needs one more copy, not the whole group again */
-      if (!waiting && one) makeSheets('photo', o, first); else makeSheets('order', o);
-      toPrintCard();
-    });
-    if (!waiting) {
-      var add = el('button', 'btn small', '+ Sheet'); add.type = 'button';
-      add.title = 'Puts this order on the next sheet, so it prints with the others';
-      add.setAttribute('aria-label', 'Add the order for ' + o.guest_name + ' to the next sheet');
-      add.addEventListener('click', function () { add.disabled = true; requeueOrder(o); });
-      act.appendChild(add);
-      go.textContent = 'Reprint now';
-    }
-    act.appendChild(go);
-    li.appendChild(act);
+    if (act.children.length) li.appendChild(act);
+    if (opened) li.appendChild(orderPanel(o, held));
     return li;
+  }
+  /* Everything else about one order, opened under its row: every photo with its copies, and the less common buttons. */
+  function orderPanel(o, held) {
+    var box = el('div', 'orderpanel'), waiting = o.status === 'new', money = takesMoney(), acts = el('div', 'row');
+    function add(cls, text, title, tap) { acts.appendChild(button('btn small' + cls, text, title, tap)); }
+    if (o.contact) box.appendChild(el('p', 'note', o.contact));
+    if (o.note) box.appendChild(el('p', 'guest-note', 'Note: ' + o.note));
+    if (o.tip_amount > 0) box.appendChild(el('p', 'note', C.money(Number(o.tip_amount)) + ' tip.'));
+    if (o.order_photos.length) {
+      var thumbs = el('div', 'thumbs');
+      o.order_photos.forEach(function (p) { thumbs.appendChild(photoTile(o, p, waiting)); });
+      box.appendChild(thumbs);
+      box.appendChild(el('p', 'note', 'Tap a photo to move it, print just that one, or change the name.'));
+    }
+    if (held) {
+      box.appendChild(el('p', 'note', 'Prints once paid. Tap Mark paid when they pay you, or it starts by itself when they pay on their phone.'));
+      add('', 'Print without payment', 'For when a payment did not go through: it goes into the print queue, still marked Not paid', function () { printUnpaid(o); });
+      add(' danger', 'Remove, never paid', '', function () { removeUnpaid(o); });
+      box.appendChild(acts);
+      return box;
+    }
+    if (waiting && !o.order_photos.some(heldElsewhere)) add('', 'Mark as printed', 'Takes it off the sheet without printing', function () { markOrderPrinted(o); });
+    /* the row shows one next step where customers pay, so printing again is in here */
+    if (!waiting && money && !o.staff_made) {
+      add('', 'Reprint now', '', function () { printAgain(o); });
+      add('', 'Add to the next sheet', 'Prints it again with the others', function () { requeueOrder(o); });
+    }
+    if (!waiting && o.status === 'printed' && !isBooth() && !isHome() && !o.staff_made) {
+      if (o.ready_at) add('', 'Not ready yet', '', function () { setOrder(o, { ready_at: null }); });
+      else if (!money || owes(o)) add('', 'Tell the guest it is ready', "Their phone shows Ready", function () { setOrder(o, { ready_at: new Date().toISOString() }); });
+      if (money && (!o.ready_at || owes(o))) add('', 'Picked up', '', function () { setOrder(o, { status: 'done' }); });
+    }
+    if (money && o.status === 'done') add('', 'Not picked up yet', '', function () { setOrder(o, { status: o.order_photos.every(function (p) { return p.printed_at; }) ? 'printed' : 'new' }); });
+    if (money && o.paid_at && !o.square_payment_id) add('', 'Undo paid', '', function () { setOrder(o, { paid_at: null, paid_amount: null }); });
+    add(' danger', 'Remove order', '', function () { removeOrder(o); });
+    box.appendChild(acts);
+    return box;
+  }
+  function printUnpaid(o) {
+    if (!window.confirm('Print order #' + o.order_no + ' for ' + o.guest_name + ' before it is paid? It goes into the print queue and stays marked Not paid.')) return;
+    setOrder(o, { pay_status: 'table' });
   }
   /* A printed order goes back on the next sheet: every copy of it prints again with the others. */
   async function requeueOrder(o) {
@@ -1741,14 +1868,16 @@
   /* off the sheet without printing: for an order added back by mistake, or one already made another way */
   $('fix-skip').addEventListener('click', async function () {
     var fx = state.fixing; if (!fx) return;
-    var o = fx.order;
+    markOrderPrinted(fx.order, 'fix-order-msg');
+  });
+  async function markOrderPrinted(o, msgId) {
     var r = await sb.from('order_photos').update({ printed_at: new Date().toISOString(), claimed_at: null, claimed_by: null }).eq('order_id', o.id);
     if (lostSession(r.error)) { closeFix(); return; }
-    if (r.error) { note('fix-order-msg', 'That did not save. Try again.', 'bad'); return; }
-    closeFix();
+    if (r.error) { note(msgId || 'queue-msg', 'That did not save. Try again.', 'bad'); return; }
+    closeFix(); delete state.open[o.id];
     tell(o.guest_name + ' is off the sheet and under Printed.', 'good');
     setOrder(o, { status: 'printed' });
-  });
+  }
   async function fixCopies(by) {
     var fx = state.fixing; if (!fx || fx.copying) return;
     var n = Math.max(1, Math.min(100, fx.photo.qty + by)); if (n === fx.photo.qty) return;
