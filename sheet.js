@@ -98,7 +98,7 @@
       if (p > 0) doc.addPage('letter', 'portrait');
       page.forEach(function (slot, i) {
         var at = slotXY(G, i);
-        pdfCell(doc, T, G, at.x, at.y, fns.image(slot), 'photo-' + fns.key(slot), fns.label ? fns.label(slot) : '');
+        pdfCell(doc, fns.bottom ? Object.assign({}, T, { bottomText: fns.bottom(slot) }) : T, G, at.x, at.y, fns.image(slot), 'photo-' + fns.key(slot), fns.label ? fns.label(slot) : '');
       });
       pdfFooter(doc, G, (infoPrefix ? infoPrefix + '  |  ' : '') + 'Sheet ' + (p + 1) + ' of ' + pages.length + (window.SONA && window.SONA.build ? '  |  v' + window.SONA.build : ''));
     });

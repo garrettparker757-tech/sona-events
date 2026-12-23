@@ -26,7 +26,9 @@
     if (/Android/.test(ua)) return 'Android';
     return /Mac/.test(ua) ? 'Mac' : 'computer';
   })();
-  var DRAW = (window.SONA && window.SONA.draw) || 1;
+  var DRAW = (window.SONA && window.SONA.draw) || 1, DRAW_SAME = (window.SONA && window.SONA.drawSame) || DRAW;
+  /* a saved sheet drawn the way magnets are drawn today (its version is in the file name) */
+  function drawnNow(path) { var m = /-d(\d+)-/.exec(path || ''); return !!m && Number(m[1]) >= DRAW_SAME; }
   var HOLD_MS = 5 * 60 * 1000;
   var TITLE = 'Sona Events staff';
 
@@ -434,6 +436,7 @@
     renderEventInfo(); renderStatus();
     $('overlay-fold').open = kindOf(ev) === 'private';
     printLog = []; loadPrintLog();
+    resetLift();
     loadOverlay(ev);
     purgeReset(); note('purge-msg', ''); note('settings-msg', '');
     $('orders').replaceChildren(); $('orders-empty').textContent = '';
@@ -978,7 +981,7 @@
   }
   /* front = true draws only the front of the magnet (every picture on screen); without it the whole
      printed square is drawn, including the part that rolls over the edge (the print sheets). */
-  function drawFramed(canvas, pic, f, front, eventOverlay) {
+  function drawFramed(canvas, pic, f, front, eventOverlay, lift) {
     var base = eventOverlay === undefined ? state.overlay : eventOverlay;
     var g = canvas.getContext('2d');
     g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);
@@ -986,6 +989,7 @@
     var item = { img: pic.img, iw: pic.iw, ih: pic.ih, zoom: f.zoom, cx: f.cx, cy: f.cy, fit: f.fit, fz: f.fz, fx: f.fx, fy: f.fy, os: f.os, ox: f.ox, oy: f.oy, ovOff: f.ovOff };
     if (front) { C.drawFront(g, item, base, canvas.width); return; }
     C.drawCrop(g, item, 0, 0, canvas.width);
+    if (lift) C.brighten(g, canvas.width, lift);
     C.drawOverlay(g, C.overlayFor(base, item), 0, 0, canvas.width);
   }
   /* Pay first, on events with online payment: a guest's order is held back from printing until it is paid,
@@ -2258,12 +2262,13 @@
       await loadOverlay(state.event);
       if (!state.overlay) throw new Error('OVERLAY');
     }
+    var lift = state.lift = await C.loadLift(sb); renderLift();
     var slots = [], images = {};
     rows.forEach(function (r) { for (var i = 0; i < r.photo.qty; i++) slots.push(r); });
     for (var k = 0; k < rows.length; k++) {
       var pic = await photoPic(rows[k].photo.path), c = document.createElement('canvas');
       c.width = c.height = Math.round(T.photo * (window.SONA.printPpi || 360));
-      drawFramed(c, pic, framing(rows[k].photo), false, rowOverlay(rows[k]));
+      drawFramed(c, pic, framing(rows[k].photo), false, rowOverlay(rows[k]), lift);
       images[rows[k].photo.id] = c.toDataURL('image/jpeg', 0.95);
       c.width = c.height = 0;
     }
@@ -2273,7 +2278,7 @@
       image: function (r) { return images[r.photo.id]; },
       key: function (r) { return r.photo.id; },
       label: function (r) { return (other && r.ev && r.ev.id === other.id ? shortName(other) + ' ' : '') + '#' + r.order.order_no + ' ' + r.order.guest_name; }
-    }, state.event.name + (other ? ' + ' + other.name : '') + '  |  ' + stamp + '  |  ' + DEVICE_KIND + ' ' + DEVICE.slice(4, 8));
+    }, state.event.name + (other ? ' + ' + other.name : '') + '  |  ' + stamp + '  |  ' + DEVICE_KIND + ' ' + DEVICE.slice(4, 8) + (lift ? '  |  Brighten ' + lift : ''));
   }
   var HINT_BEFORE = 'Opening or printing the PDF marks these magnets as printed, so they will not print twice.';
   var HINT_AFTER = 'Marked as printed. In the PDF tab tap Share, then Print. Paper size US Letter (not borderless), 100%. The 2 inch line on the sheet must measure 2 inches. If the print fails, open the PDF again here, or use the buttons on the order.';
@@ -2476,7 +2481,7 @@
         txt.appendChild(el('strong', null, at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (at.toDateString() === new Date().toDateString() ? '' : ', ' + at.toLocaleDateString([], { month: 'short', day: 'numeric' }))));
         txt.appendChild(el('span', 'note', l ? plural(l.magnets || 0, 'magnet') + ' on ' + plural(l.sheets || 1, 'sheet') + (l.names ? ': ' + l.names : '') : 'Sheet made before history was kept (or one that was cancelled).'));
         li.appendChild(txt);
-        var current = path.indexOf('-d' + DRAW + '-') >= 0;
+        var current = drawnNow(path);
         if (!current) {
           li.classList.add('old');
           txt.appendChild(el('span', 'note bad', 'Made by an older version of the app, so the magnets may not match what guests saw. To print these again, use Reprint now on each order.'));
@@ -2494,6 +2499,94 @@
       if (!lostSession(err)) note('history-msg', 'The history could not load. Check the connection and open it again.', 'bad');
     }
   }
+  /* ---------- Brighten for print: one number for every device, and a test sheet to find it ---------- */
+  var liftShown = 12, liftBusy = false, liftSaving = null;
+  function liftName(n) { return n ? String(n) : 'Off'; }
+  function renderLift() {
+    var n = state.lift || 0;
+    $('lift-now').textContent = n ? n + ' of ' + C.LIFT_MAX : 'off';
+    $('lift-n').textContent = liftName(n);
+    /* until the shared number has loaded, there is nothing to count from */
+    $('lift-less').disabled = state.lift == null || n <= 0; $('lift-more').disabled = state.lift == null || n >= C.LIFT_MAX;
+  }
+  function resetLift() {
+    liftShown = 12; $('lift').open = false; $('lift-done').hidden = true; note('lift-msg', ''); note('lift-test-msg', '');
+    renderLift();
+    C.loadLift(sb).then(function (n) { if (!liftSaving) { state.lift = n; renderLift(); } });
+  }
+  /* quick taps are saved once, when the tapping stops */
+  function setLift(by) {
+    state.lift = Math.max(0, Math.min(C.LIFT_MAX, (state.lift || 0) + by)); renderLift();
+    note('lift-msg', 'Saving.');
+    clearTimeout(liftSaving); liftSaving = setTimeout(saveLift, 500);
+  }
+  async function saveLift() {
+    var n = state.lift, r = await sb.from('print_settings').update({ lift: n, updated_at: new Date().toISOString() }).eq('id', 1).select('lift');
+    if (state.lift !== n) return;   /* tapped again meanwhile: that save is on its way */
+    liftSaving = null;
+    if (lostSession(r.error)) return;
+    if (r.error || !r.data || !r.data.length) {
+      state.lift = await C.loadLift(sb); renderLift();
+      note('lift-msg', 'That did not save, so it is back to ' + liftName(state.lift).toLowerCase() + '. Check the connection and try again.', 'bad'); return;
+    }
+    C.keepLift(n);
+    note('lift-msg', n ? 'Saved for every phone and iPad. New sheets print dark photos brighter.' : 'Off. Photos print just as they were sent.', 'good');
+  }
+  function renderLiftPhotos() {
+    var box = $('lift-photos'), all = [];
+    state.orders.slice().sort(function (a, b) { return b.order_no - a.order_no; }).forEach(function (o) { o.order_photos.forEach(function (p) { all.push({ o: o, p: p }); }); });
+    box.replaceChildren();
+    all.slice(0, liftShown).forEach(function (x) {
+      var b = button('thumb', null, 'Make a test sheet of this photo', function () { liftTest(x.o, x.p); });
+      b.setAttribute('aria-label', 'Test sheet of a photo from the order for ' + x.o.guest_name);
+      var cv = document.createElement('canvas'); cv.width = cv.height = 168; b.appendChild(cv);
+      photoThumb(x.p.path).then(function (pic) { drawFramed(cv, pic, framing(x.p), true); }).catch(function () { b.title = 'Photo could not load'; });
+      box.appendChild(b);
+    });
+    $('lift-older').hidden = all.length <= liftShown;
+    if (!all.length) note('lift-test-msg', 'This event has no photos yet.');
+  }
+  /* One sheet, the same photo nine times: off, then 1 to 8. The number is printed on the edge that folds behind,
+     so it can still be read on the back of the finished magnet. Nothing is marked as printed. */
+  async function liftTest(o, p) {
+    if (liftBusy) return;
+    if (state.drawStale) { $('stale-bar').hidden = false; note('lift-test-msg', 'Update the page first (the red box above).', 'bad'); return; }
+    if (!window.jspdf) { note('lift-test-msg', 'The PDF tool did not load. Reload the page.', 'bad'); return; }
+    liftBusy = true; $('lift-done').hidden = true;
+    var tab = openTab('test sheet');
+    note('lift-test-msg', 'Building the test sheet.');
+    try {
+      if (state.event.overlay_path && !state.overlay) { await loadOverlay(state.event); if (!state.overlay) throw new Error('OVERLAY'); }
+      var pic = await photoPic(p.path), px = Math.round(T.photo * (window.SONA.printPpi || 360)), images = [], c = document.createElement('canvas');
+      c.width = c.height = px;
+      drawFramed(c, pic, framing(p), false, null);
+      var dark = C.brighten(c.getContext('2d'), px, 0);
+      if (dark < 0.2) {
+        closeTab(tab); liftBusy = false;
+        note('lift-test-msg', 'That photo is already bright, so all nine would look the same. Tap one that printed too dark.', 'bad'); return;
+      }
+      for (var n = 0; n <= C.LIFT_MAX; n++) { drawFramed(c, pic, framing(p), false, undefined, n); images.push(c.toDataURL('image/jpeg', 0.95)); }
+      c.width = c.height = 0;
+      var name = function (i) { return i ? 'Brighten ' + i : 'Off'; };
+      var out = Sheet.buildPdf(T, images.map(function (x, i) { return i; }), { image: function (i) { return images[i]; }, key: function (i) { return 'lift' + i; }, label: name, bottom: name },
+        'Brighten test  |  #' + o.order_no + ' ' + o.guest_name + '  |  ' + DEVICE_KIND + ' ' + DEVICE.slice(4, 8));
+      var url = URL.createObjectURL(out.blob), href = (await saveSheet(out.blob, 'signs')) || url, opened = false;
+      if (tab && !tab.closed) { try { tab.location.replace(href); opened = true; } catch (err) { opened = false; } }
+      var file = pdfFile(out.blob), share = canSharePdf(file);
+      $('lift-open').href = href;
+      $('lift-share').hidden = !share; $('lift-share').onclick = function () { navigator.share({ files: [file] }).catch(function () {}); };
+      $('lift-done').hidden = false;
+      note('lift-test-msg', (opened ? 'Opened in a new tab.' : 'Ready.') + ' Print it on your usual paper, press the ones you like, then set that number above.', 'good');
+    } catch (err) {
+      closeTab(tab);
+      if (!lostSession(err)) note('lift-test-msg', String(err && err.message) === 'OVERLAY' ? 'The overlay could not load, so no sheet was made. Try again.' : 'The test sheet could not be made. Check the connection and try again.', 'bad');
+    }
+    liftBusy = false;
+  }
+  $('lift-less').addEventListener('click', function () { setLift(-1); });
+  $('lift-more').addEventListener('click', function () { setLift(1); });
+  $('lift-older').addEventListener('click', function () { liftShown += 12; renderLiftPhotos(); });
+  $('lift').addEventListener('toggle', function () { if ($('lift').open) { renderLiftPhotos(); if (!liftSaving) C.loadLift(sb).then(function (n) { if (!liftSaving) { state.lift = n; renderLift(); } }); } });
   $('history').addEventListener('toggle', function () { if ($('history').open) loadHistory(); });
   /* ---------- is this page the newest version? Checked every minute and whenever the page comes back into view ---------- */
   async function checkBuild() {
@@ -2541,7 +2634,7 @@
     /* this device's own last print, if newer (say the log has not saved yet, or the connection dropped) */
     var mine = state.lastSheet && state.lastSheet.eventId === ev.id ? state.lastSheet : null;
     if (mine && (!best || mine.at > best.at + 5000)) best = { href: mine.href, file: mine.file, magnets: mine.magnets, sheets: mine.sheets, names: mine.names, who: DEVICE_KIND + ' ' + DEVICE.slice(4, 8) + ' (this one)', at: mine.at };
-    if (best && best.path && best.path.indexOf('-d' + DRAW + '-') < 0) best.old = true;
+    if (best && best.path && !drawnNow(best.path)) best.old = true;
     return best;
   }
   function lastLine(last) {

@@ -294,6 +294,28 @@
           </div>
           <p class="note" id="last-text"></p>
         </div>
+        <details class="fold" id="lift">
+          <summary>Brighten for print: <span id="lift-now">off</span></summary>
+          <div class="stack">
+            <p>Dark photos print darker on paper than they look on a phone. This lifts them on the printed sheet only. Bright photos stay as they are.</p>
+            <div class="row">
+              <div class="qty big" role="group" aria-label="Brighten for print">
+                <button type="button" id="lift-less" aria-label="Less bright">&minus;</button>
+                <output id="lift-n" aria-live="polite">Off</output>
+                <button type="button" id="lift-more" aria-label="Brighter">+</button>
+              </div>
+            </div>
+            <p class="note" id="lift-msg" role="status"></p>
+            <p><strong>Find your number.</strong> Tap a photo that printed too dark. You get one sheet with it at Off and at 1 to 8.</p>
+            <div class="thumbs" id="lift-photos"></div>
+            <button class="btn small" type="button" id="lift-older" hidden>Show older photos</button>
+            <p class="note" id="lift-test-msg" role="status"></p>
+            <div class="row" id="lift-done" hidden>
+              <a class="btn primary" id="lift-open" target="_blank" rel="noopener">Open test sheet</a>
+              <button class="btn" type="button" id="lift-share" hidden>Print or share</button>
+            </div>
+          </div>
+        </details>
         <details class="fold" id="history">
           <summary>Print history</summary>
           <p class="note" id="history-msg" role="status"></p>

@@ -1390,6 +1390,7 @@
         }
       }
       var px = Math.round(T.photo * (CFG.printPpi || 360)), images = {}, slots = [];
+      var lift = await C.loadLift(sb);
       for (var ri = 0; ri < rows.length; ri++) {
         var p = rows[ri];
         var it = last.items.filter(function (x) { return x.uploaded === p.path; })[0];
@@ -1401,6 +1402,7 @@
         var g = c.getContext('2d');
         g.fillStyle = '#fff'; g.fillRect(0, 0, px, px); g.imageSmoothingQuality = 'high';
         C.drawCrop(g, src, 0, 0, px);
+        if (lift) C.brighten(g, px, lift);
         C.drawOverlay(g, C.overlayFor(state.overlay, it), 0, 0, px);
         images[p.id] = c.toDataURL('image/jpeg', 0.95);
         c.width = c.height = 0;
@@ -1412,7 +1414,7 @@
         image: function (p) { return images[p.id]; },
         key: function (p) { return p.id; },
         label: function () { return '#' + last.no + ' ' + last.name; }
-      }, state.event.name + '  |  ' + stamp);
+      }, state.event.name + '  |  ' + stamp + (lift ? '  |  Brighten ' + lift : ''));
       var url = URL.createObjectURL(out.blob);
       var link = await saveSheet(out.blob), href = link || url, opened = false;
       if (tab && !tab.closed) { try { tab.location.replace(href); opened = true; } catch (err) { opened = false; } }

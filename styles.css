@@ -567,3 +567,11 @@ label#booth-on { cursor: pointer; }
 #editor #ed-title { order: -3; }
 #editor #editor-canvas { order: -2; }
 #editor #ed-help { order: -1; }
+
+/* Brighten for print */
+#lift .thumb { padding: 0; width: 72px; height: 72px; cursor: pointer; }
+#lift .qty.big output { min-width: 48px; }
+#lift .stack { gap: 10px; }
+#lift p { margin: 0; }
+#lift p.note:empty { display: none; }
+#lift-older { align-self: flex-start; }

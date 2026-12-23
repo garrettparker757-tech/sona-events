@@ -2,10 +2,12 @@
    What guests and staff may do is enforced by the database rules, not by this file. */
 window.SONA = {
   /* Changes with every update. The staff page checks it and offers to update itself; it also prints small on each sheet. */
-  build: '1222-1830',
+  build: '1222-1930',
   /* How magnets are drawn on a sheet. Raise it whenever that drawing changes: sheets saved by an older
      version are then flagged in Print history and never come back through Reprint last sheet. */
-  draw: 3,
+  draw: 4,
+  /* Sheets saved since this version still match today's drawing (4 only added Brighten for print). */
+  drawSame: 3,
   supabaseUrl: 'https://vufaeryoxlicmwkolaon.supabase.co',
   supabaseKey: 'sb_publishable_JeVo8w6yDNsHCY_XQ2qVCQ_SDfOaEol',
   /* Inches. The photo prints 2.16 wide; the middle 2.0 is the front of the magnet. */

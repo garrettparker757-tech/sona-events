@@ -111,6 +111,52 @@
       return Array.isArray(out) ? out[0] : out;
     } catch (err) { return null; }
   }
+  /* ---------- Brighten for print ----------
+     Paper does not glow the way a phone does, so photos that are dark (often the ones people edited on a bright screen)
+     print darker than they looked. This lifts the shadows and middle tones of a dark photo on the print sheet only.
+     Level 0 is off, 8 the most. A photo that is already bright is left alone, black stays black and white stays white,
+     and the colours keep their hue. Same sums on every device, so every phone and iPad prints the same. */
+  var LIFT_MAX = 8;
+  /* 1 for a dark photo, 0 for a bright one, in between by its middle tone. White (borders, blown-out windows) does not count. */
+  function darkness(d) {
+    var hist = new Uint32Array(256), n = 0, i, m;
+    for (i = 0; i < d.length; i += 4) {
+      if (d[i] > 249 && d[i + 1] > 249 && d[i + 2] > 249) continue;
+      hist[(d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 | 0]++; n++;
+    }
+    if (!n) return 0;
+    for (i = 0, m = 0; i < 256; i++) { m += hist[i]; if (m * 2 >= n) break; }
+    return clamp((165 - i) / 75, 0, 1);
+  }
+  /* Works on the square just drawn (n x n pixels), before any overlay goes on top. Returns how dark the photo was. */
+  function brighten(g, n, level) {
+    var pic = g.getImageData(0, 0, n, n), d = pic.data, dark = darkness(d);
+    var s = 0.15 * clamp(Math.round(Number(level) || 0), 0, LIFT_MAX) * dark;
+    if (s < 0.01) return dark;
+    var gain = new Float32Array(256), i, v;
+    gain[0] = 1 + s;
+    for (i = 1; i < 256; i++) { v = i / 255; gain[i] = 1 + s * Math.pow(1 - v, 1.5); }
+    for (i = 0; i < d.length; i += 4) {
+      var r = d[i], gr = d[i + 1], b = d[i + 2], top = r > gr ? (r > b ? r : b) : (gr > b ? gr : b);
+      if (!top) continue;
+      var k = gain[((r * 299 + gr * 587 + b * 114) / 1000 + top) / 2 | 0];
+      if (k * top > 255) k = 255 / top;
+      d[i] = r * k + 0.5; d[i + 1] = gr * k + 0.5; d[i + 2] = b * k + 0.5;
+    }
+    g.putImageData(pic, 0, 0);
+    return dark;
+  }
+  /* The level every staff device shares. If the connection drops, the last one this device saw. */
+  async function loadLift(sb) {
+    var seen = 0;
+    try { seen = Number(localStorage.getItem('sona-lift')) || 0; } catch (err) {}
+    try {
+      var r = await Promise.race([sb.from('print_settings').select('lift').eq('id', 1).maybeSingle(), new Promise(function (ok) { setTimeout(function () { ok(null); }, 5000); })]);
+      if (r && !r.error && r.data) { seen = r.data.lift; keepLift(seen); }
+    } catch (err) {}
+    return clamp(Math.round(seen), 0, LIFT_MAX);
+  }
+  function keepLift(n) { try { localStorage.setItem('sona-lift', String(n)); } catch (err) {} }
   function toJpeg(c, q) { return new Promise(function (resolve) { try { c.toBlob(resolve, 'image/jpeg', q); } catch (err) { resolve(null); } }); }
   /* A picture scaled down to at most `px` on its long side, drawn on white. */
   function scaled(img, w, h, px) {
@@ -399,5 +445,5 @@
     });
   }
 
-  window.SonaCommon = { decode: decode, workCopy: workCopy, signPdf: signPdf, fitMax: fitMax, normalizeFit: normalizeFit, zoomMax: zoomMax, getZoom: getZoom, setZoom: setZoom, drawFront: drawFront, overlayRect: overlayRect, drawOverlay: drawOverlay, overlayFor: overlayFor, ownOverlay: ownOverlay, snapCentre: snapCentre, drawGuides: drawGuides, loadOverlayImage: loadOverlayImage, overlayUrl: overlayUrl, clamp: clamp, cropRect: cropRect, normalize: normalize, drawCrop: drawCrop, loadPhoto: loadPhoto, priceFor: priceFor, money: money, nearestPacks: nearestPacks, packs: packs, packSizes: packSizes, oneMore: oneMore, uuid: uuid, attachEditor: attachEditor };
+  window.SonaCommon = { LIFT_MAX: LIFT_MAX, brighten: brighten, loadLift: loadLift, keepLift: keepLift, decode: decode, workCopy: workCopy, signPdf: signPdf, fitMax: fitMax, normalizeFit: normalizeFit, zoomMax: zoomMax, getZoom: getZoom, setZoom: setZoom, drawFront: drawFront, overlayRect: overlayRect, drawOverlay: drawOverlay, overlayFor: overlayFor, ownOverlay: ownOverlay, snapCentre: snapCentre, drawGuides: drawGuides, loadOverlayImage: loadOverlayImage, overlayUrl: overlayUrl, clamp: clamp, cropRect: cropRect, normalize: normalize, drawCrop: drawCrop, loadPhoto: loadPhoto, priceFor: priceFor, money: money, nearestPacks: nearestPacks, packs: packs, packSizes: packSizes, oneMore: oneMore, uuid: uuid, attachEditor: attachEditor };
 })();

@@ -121,3 +121,17 @@ alter table public.events add column if not exists home boolean not null default
 -- 2026-12-22 (page only, no database change): Home orders have "+ Add photos" on every order. The page inserts into
 -- order_photos and sets the order back to 'new' as signed-in staff (policies staff_all_order_photos / staff_all_orders);
 -- add_to_order stays the customers' way in and still refuses staff-made, paid or printed orders.
+
+-- 2026-12-22 print_settings_brighten: one row shared by every staff device. lift 0 = off, 1 to 8 = how much dark photos
+-- are brightened on print sheets (common.js, brighten).
+create table public.print_settings (
+  id smallint primary key default 1 check (id = 1),
+  lift smallint not null default 0 check (lift between 0 and 8),
+  updated_at timestamptz not null default now()
+);
+alter table public.print_settings enable row level security;
+revoke all on public.print_settings from anon, authenticated;
+grant select, update on public.print_settings to authenticated;
+create policy staff_read_print_settings on public.print_settings for select to authenticated using ((select public.is_staff()));
+create policy staff_change_print_settings on public.print_settings for update to authenticated using ((select public.is_staff())) with check ((select public.is_staff()));
+insert into public.print_settings (id) values (1);
